@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.gitcove.app.data.git.Diff3
 import com.gitcove.app.data.git.GitCore
+import com.gitcove.app.editor.syntax.CompiledSyntax
+import com.gitcove.app.editor.syntax.SyntaxRegistry
 import com.gitcove.app.i18n.LocalStrings
 import com.gitcove.app.ui.components.CoveButton
 import com.gitcove.app.ui.components.CoveDivider
@@ -54,6 +57,7 @@ import com.gitcove.app.ui.theme.MonoFont
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalContext
 import java.io.File
 
 /**
@@ -91,6 +95,13 @@ fun ConflictBoard(
 ) {
     val S = LocalStrings.current
     val scope = rememberCoroutineScope()
+
+    // 按扩展名取已编译语法：冲突块内容按语法着色（我方绿 / 对方蓝底与词级高亮不变）
+    val context = LocalContext.current
+    val dark = CoveTheme.colors.isDark
+    val syntax = remember(path, dark) {
+        SyntaxRegistry.compileFor(context, path.substringAfterLast('/'), dark)
+    }
 
     // 冲突编号（第 k 处 / 共 N 处）
     val conflictIdx = remember(chunks) {
@@ -167,9 +178,9 @@ fun ConflictBoard(
             items(chunks.size) { i ->
                 val chunk = chunks[i]
                 when (chunk.kind) {
-                    Diff3.Kind.STABLE -> StableRow(chunk)
-                    Diff3.Kind.OURS -> AutoRow(ours = true, chunk = chunk)
-                    Diff3.Kind.THEIRS -> AutoRow(ours = false, chunk = chunk)
+                    Diff3.Kind.STABLE -> StableRow(chunk, syntax)
+                    Diff3.Kind.OURS -> AutoRow(ours = true, chunk = chunk, syntax = syntax)
+                    Diff3.Kind.THEIRS -> AutoRow(ours = false, chunk = chunk, syntax = syntax)
                     Diff3.Kind.CONFLICT -> ConflictCard(
                         no = conflictIdx.indexOf(i) + 1,
                         total = conflictIdx.size,
@@ -177,6 +188,7 @@ fun ConflictBoard(
                         oursLabel = sides.oursLabel,
                         theirsLabel = sides.theirsLabel,
                         decision = decisions[i],
+                        syntax = syntax,
                         onDecide = { d -> decisions[i] = d }
                     )
                 }
@@ -215,9 +227,15 @@ fun ConflictBoard(
 
 // ─────────────────────── 文本块渲染 ───────────────────────
 
+/** 一行内容 → 着色文本：有语法时高亮，否则原样（空行补一个空格占位） */
+private fun highlightedLine(syntax: CompiledSyntax?, line: String): AnnotatedString {
+    val shown = line.ifBlank { " " }
+    return syntax?.highlightLine(shown) ?: AnnotatedString(shown)
+}
+
 /** 稳定区：默认折叠的一行；点开看内容（>80 行可再全部展开） */
 @Composable
-private fun StableRow(chunk: Diff3.Chunk) {
+private fun StableRow(chunk: Diff3.Chunk, syntax: CompiledSyntax?) {
     val S = LocalStrings.current
     var open by remember { mutableStateOf(false) }
     var full by remember { mutableStateOf(false) }
@@ -236,7 +254,7 @@ private fun StableRow(chunk: Diff3.Chunk) {
         if (open) {
             shown.forEach { l ->
                 Text(
-                    l.ifBlank { " " },
+                    highlightedLine(syntax, l),
                     style = MaterialTheme.typography.caption,
                     fontFamily = MonoFont,
                     color = CoveTheme.colors.onSurfaceVariant,
@@ -259,7 +277,7 @@ private fun StableRow(chunk: Diff3.Chunk) {
 
 /** 单侧改动块：git 语义自动采用，仅展示（非交互），不再混进冲突里让用户决定 */
 @Composable
-private fun AutoRow(ours: Boolean, chunk: Diff3.Chunk) {
+private fun AutoRow(ours: Boolean, chunk: Diff3.Chunk, syntax: CompiledSyntax?) {
     val S = LocalStrings.current
     val color = if (ours) ConflictOursColor else ConflictTheirsColor
     val content = if (ours) chunk.ours else chunk.theirs
@@ -276,7 +294,7 @@ private fun AutoRow(ours: Boolean, chunk: Diff3.Chunk) {
         )
         content.take(80).forEach { l ->
             Text(
-                l.ifBlank { " " },
+                highlightedLine(syntax, l),
                 style = MaterialTheme.typography.caption,
                 fontFamily = MonoFont,
                 color = CoveTheme.colors.onSurfaceVariant
@@ -297,6 +315,7 @@ private fun ConflictCard(
     oursLabel: String,
     theirsLabel: String,
     decision: Diff3.Decision?,
+    syntax: CompiledSyntax?,
     onDecide: (Diff3.Decision) -> Unit
 ) {
     val S = LocalStrings.current
@@ -340,14 +359,15 @@ private fun ConflictCard(
         }
 
         if (pending) {
-            // 未决：两侧上下堆叠，全宽可读；词级高亮真正变化的词
+            // 未决：两侧上下堆叠，全宽可读；语法着色 + 词级高亮真正变化的词
             val hl = remember(chunk) { WordDiff.lineHighlights(chunk.ours, chunk.theirs) }
             SideBlock(
                 label = S.boardCurrent,
                 detail = oursLabel,
                 color = ConflictOursColor,
                 lines = chunk.ours,
-                ranges = hl.ours
+                ranges = hl.ours,
+                syntax = syntax
             )
             Spacer(Modifier.height(4.dp))
             SideBlock(
@@ -355,7 +375,8 @@ private fun ConflictCard(
                 detail = theirsLabel,
                 color = ConflictTheirsColor,
                 lines = chunk.theirs,
-                ranges = hl.theirs
+                ranges = hl.theirs,
+                syntax = syntax
             )
         } else {
             // 已决：直接展示结果（结果即时可见，无独立预览步骤）
@@ -384,7 +405,7 @@ private fun ConflictCard(
                 } else {
                     result.take(120).forEach { l ->
                         Text(
-                            l.ifBlank { " " },
+                            highlightedLine(syntax, l),
                             style = MaterialTheme.typography.caption,
                             fontFamily = MonoFont
                         )
@@ -428,14 +449,15 @@ private fun ConflictCard(
     }
 }
 
-/** 单侧块：彩色标签 + 内容（词级高亮由 ranges 提供） */
+/** 单侧块：彩色标签 + 内容（语法着色 + 词级高亮由 ranges 提供） */
 @Composable
 private fun SideBlock(
     label: String,
     detail: String,
     color: Color,
     lines: List<String>,
-    ranges: List<List<IntRange>>
+    ranges: List<List<IntRange>>,
+    syntax: CompiledSyntax?
 ) {
     Column(
         Modifier
@@ -455,16 +477,17 @@ private fun SideBlock(
         Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
             lines.take(200).forEachIndexed { i, l ->
                 val rs = ranges.getOrNull(i).orEmpty()
+                val base = highlightedLine(syntax, l)
                 if (rs.isEmpty()) {
                     Text(
-                        l.ifBlank { " " },
+                        base,
                         style = MaterialTheme.typography.caption,
                         fontFamily = MonoFont
                     )
                 } else {
                     Text(
                         buildAnnotatedString {
-                            append(l)
+                            append(base)
                             rs.forEach { r -> addStyle(SpanStyle(background = color.copy(alpha = 0.32f)), r.first, r.last + 1) }
                         },
                         style = MaterialTheme.typography.caption,

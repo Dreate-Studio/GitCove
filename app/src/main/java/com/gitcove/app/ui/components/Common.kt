@@ -76,7 +76,7 @@ fun StatusLetterBadge(status: Status, modifier: Modifier = Modifier) {
     }
 }
 
-/** 通用确认对话框（MD2 AlertDialog：4dp 圆角、24dp 投影、surface 底） */
+/** 通用确认对话框（M3：28dp 圆角、tonal 底、无投影） */
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -90,8 +90,8 @@ fun ConfirmDialog(
     val c = CoveTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(4.dp),
-        backgroundColor = c.surface,
+        shape = RoundedCornerShape(28.dp),
+        backgroundColor = c.surfaceVariant,
         contentColor = c.onSurface,
         title = { Text(title, style = MaterialTheme.typography.subtitle1) },
         text = { Text(text, style = MaterialTheme.typography.body2) },
@@ -109,6 +109,29 @@ fun ConfirmDialog(
                 Text(S.cancel, style = MaterialTheme.typography.button, color = c.onSurfaceVariant)
             }
         }
+    )
+}
+
+/**
+ * 「有未保存修改」拦截对话框：编辑器页与文件查看页共用。
+ * visible=false 时不挂载（由调用方在返回被拦截时置 true）。
+ */
+@Composable
+fun UnsavedChangesDialog(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    onDiscard: () -> Unit
+) {
+    val S = LocalStrings.current
+    if (!visible) return
+    CoveAlertDialog(
+        onDismiss = onDismiss,
+        title = S.unsavedTitle,
+        content = { Text(S.unsavedText, style = MaterialTheme.typography.body2) },
+        confirmLabel = S.discardChanges,
+        danger = true,
+        onConfirm = onDiscard,
+        dismissLabel = S.keepEditing
     )
 }
 

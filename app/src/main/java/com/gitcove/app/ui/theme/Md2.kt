@@ -1,8 +1,6 @@
 package com.gitcove.app.ui.theme
 
 import androidx.compose.material.Typography
-import androidx.compose.material.darkColors
-import androidx.compose.material.lightColors
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -12,31 +10,30 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 
 /**
- * Material Design 2（MD2）主题内核。
+ * GitCove 调色板 / 字体 / 圆角层（Material You）。
  *
- * 设计取向对齐 MP 管理器（AbdurazaaqMohammed/MP-Manager）那类工具型 MD2 应用：
- * - 深色默认：深蓝黑底 + 蓝灰抬升面 + 天蓝强调色
- * - 密集列表、分组标题、细分隔线
- * - 4dp 小圆角、2dp 卡片投影（靠阴影而非浅色填充表达层级）
- * - MD2 字体标尺（h6 / subtitle1 / body2 / caption / overline）
+ * 颜色生成已迁至 [M3.kt]：M3 ColorScheme（动态取色或静态回退）→ CovePalette。
+ * 本文件只保留 CovePalette 数据结构、强调色枚举、字体标尺与圆角标尺。
  */
 
-/** MD2 强调色方案（设置页可选；MD2 没有 Material You 动态取色，改为显式强调色） */
+/**
+ * 静态回退方案的强调色（Android 12 以下 / 关闭动态取色时使用）；
+ * Material You 动态取色开启时颜色由系统按壁纸生成，不使用本枚举。
+ */
 enum class Md2Accent(
     val value: Int,
     val darkPrimary: Color,
     val lightPrimary: Color
 ) {
-    /** 天蓝：默认，贴近 MP 管理器的主色 */
+    /** 天蓝：默认 */
     BLUE(0, Color(0xFF76D1FF), Color(0xFF14678F)),
     /** 湾青：GitCove 品牌色 */
     TEAL(1, Color(0xFF4DD8C0), Color(0xFF00695C)),
-    /** 靛紫：MD2 经典主色 */
+    /** 靛紫 */
     INDIGO(2, Color(0xFFB69CFF), Color(0xFF4F3BA8)),
-    /** 珊瑚：暖色强调 */
+    /** 珊瑚 */
     CORAL(3, Color(0xFFFF9E8A), Color(0xFFB23B27)),
     /** 琥珀 */
     AMBER(4, Color(0xFFF2C46B), Color(0xFF7A5400));
@@ -47,18 +44,16 @@ enum class Md2Accent(
 }
 
 /**
- * GitCove 的颜色令牌：MD2 官方 12 色 + 迁移期需要的扩展令牌
- * （surfaceVariant / outline / container 系列在 MD2 里没有，用近似语义补齐）。
+ * GitCove 颜色令牌（M3 语义的扁平化视图）：
+ * 全 app 通过 `CoveTheme.colors.xxx` 取色，映射规则见 [paletteFromScheme]。
  */
 @Immutable
 data class CovePalette(
     val primary: Color,
-    val primaryVariant: Color,
     val onPrimary: Color,
     val primaryContainer: Color,
     val onPrimaryContainer: Color,
     val secondary: Color,
-    val secondaryVariant: Color,
     val onSecondary: Color,
     val secondaryContainer: Color,
     val onSecondaryContainer: Color,
@@ -75,20 +70,16 @@ data class CovePalette(
     val outline: Color,
     val error: Color,
     val onError: Color,
-    val errorContainer: Color,
-    val onErrorContainer: Color,
-    /** 顶部应用栏背景/前景（浅色主题走主色，深色主题走抬升面，均符合 MD2 规范） */
+    /** 顶部应用栏 / Tab 行（M3 tonal surface，无投影） */
     val appBar: Color,
     val onAppBar: Color,
     val isDark: Boolean
 ) {
-    /** 转换到 MD2 MaterialTheme.colors */
+    /** 转换到 MD2 MaterialTheme.colors（旧组件层仍基于 Compose Material 1.x） */
     fun toMaterialColors() = if (isDark) {
-        darkColors(
+        androidx.compose.material.darkColors(
             primary = primary,
-            primaryVariant = primaryVariant,
             secondary = secondary,
-            secondaryVariant = secondaryVariant,
             background = background,
             surface = surface,
             error = error,
@@ -99,11 +90,9 @@ data class CovePalette(
             onError = onError
         )
     } else {
-        lightColors(
+        androidx.compose.material.lightColors(
             primary = primary,
-            primaryVariant = primaryVariant,
             secondary = secondary,
-            secondaryVariant = secondaryVariant,
             background = background,
             surface = surface,
             error = error,
@@ -116,112 +105,14 @@ data class CovePalette(
     }
 }
 
-/**
- * MD2 抬升色：深色主题下按规范用白色叠加表达高度（Surface elevation 覆盖）。
- * 状态栏要与 4dp 抬升后的应用栏同色，才不会出现色带断层。
- */
-fun CovePalette.appBarElevatedColor(elevationDp: Float = 4f): Color {
-    if (!isDark) return appBar
-    // 与 Compose MD2 的 DefaultElevationOverlay 完全一致的算法：
-    // alpha = (4.5 * ln(elevation + 1) + 2) / 100，叠加色为 contentColorFor(background)
-    val alpha = ((4.5f * kotlin.math.ln(elevationDp + 1f)) + 2f) / 100f
-    val base = appBar
-    val tint = onAppBar
-    fun blend(from: Float, to: Float): Float = ((from + (to - from) * alpha) * 255f).roundToInt() / 255f
-    return Color(red = blend(base.red, tint.red), green = blend(base.green, tint.green), blue = blend(base.blue, tint.blue), alpha = 1f)
-}
-
-/** 取色：深色主题用亮色强调，浅色主题用深色强调 */
-private fun accentOn(primary: Color): Color =
-    if (primary.luminance() > 0.5f) primary.darken(0.86f) else Color.White
-
+/** 感知亮度（0-1，Rec.601 系数）：状态栏图标明暗、色块对勾颜色判断用 */
 fun Color.luminance(): Float = 0.299f * red + 0.587f * green + 0.114f * blue
 
-private fun Color.darken(factor: Float): Color =
-    Color(red * factor, green * factor, blue * factor, alpha)
-
-private fun Color.mix(other: Color, ratio: Float): Color =
-    Color(
-        red + (other.red - red) * ratio,
-        green + (other.green - green) * ratio,
-        blue + (other.blue - blue) * ratio,
-        alpha
-    )
-
-/** 深色（默认）：黑蓝底 + 蓝灰抬升面 + 强调色 */
-fun darkPalette(accent: Md2Accent): CovePalette {
-    val primary = accent.darkPrimary
-    val onPrimary = accentOn(primary)
-    return CovePalette(
-        primary = primary,
-        primaryVariant = primary.mix(Color.Black, 0.35f),
-        onPrimary = onPrimary,
-        primaryContainer = primary.mix(Color.Black, 0.78f),
-        onPrimaryContainer = primary.mix(Color.White, 0.55f),
-        secondary = Color(0xFF8ED8C0),
-        secondaryVariant = Color(0xFF4E9B85),
-        onSecondary = Color(0xFF00382C),
-        secondaryContainer = Color(0xFF123128),
-        onSecondaryContainer = Color(0xFFA8E6D2),
-        tertiary = Color(0xFFF2C46B),
-        onTertiary = Color(0xFF3A2A00),
-        tertiaryContainer = Color(0xFF3A2E12),
-        onTertiaryContainer = Color(0xFFFFE3AE),
-        background = Color(0xFF101418),
-        onBackground = Color(0xFFE2E6E9),
-        surface = Color(0xFF1A2126),
-        onSurface = Color(0xFFE2E6E9),
-        surfaceVariant = Color(0xFF232B31),
-        onSurfaceVariant = Color(0xFFA3AEB5),
-        outline = Color(0xFF3B464C),
-        error = Color(0xFFFF8A80),
-        onError = Color(0xFF4A0B06),
-        errorContainer = Color(0xFF4E1512),
-        onErrorContainer = Color(0xFFFFD9D4),
-        appBar = Color(0xFF1A2126),
-        onAppBar = Color(0xFFE2E6E9),
-        isDark = true
-    )
+val LocalCovePalette = staticCompositionLocalOf {
+    paletteFromScheme(coveColorScheme(dark = true, accent = Md2Accent.BLUE), dark = true)
 }
 
-/** 浅色：MD2 蓝灰白底 + 主色应用栏 */
-fun lightPalette(accent: Md2Accent): CovePalette {
-    val primary = accent.lightPrimary
-    return CovePalette(
-        primary = primary,
-        primaryVariant = primary.mix(Color.Black, 0.3f),
-        onPrimary = Color.White,
-        primaryContainer = primary.mix(Color.White, 0.82f),
-        onPrimaryContainer = primary.mix(Color.Black, 0.45f),
-        secondary = Color(0xFF0F7A65),
-        secondaryVariant = Color(0xFF0A5B4B),
-        onSecondary = Color.White,
-        secondaryContainer = Color(0xFFC9F0E4),
-        onSecondaryContainer = Color(0xFF00332A),
-        tertiary = Color(0xFF8A6100),
-        onTertiary = Color.White,
-        tertiaryContainer = Color(0xFFFFE7B3),
-        onTertiaryContainer = Color(0xFF2C2000),
-        background = Color(0xFFF6F8FA),
-        onBackground = Color(0xFF12181C),
-        surface = Color(0xFFFFFFFF),
-        onSurface = Color(0xFF12181C),
-        surfaceVariant = Color(0xFFE9EEF2),
-        onSurfaceVariant = Color(0xFF4A555B),
-        outline = Color(0xFFC3CBD1),
-        error = Color(0xFFB3261E),
-        onError = Color.White,
-        errorContainer = Color(0xFFF9DEDC),
-        onErrorContainer = Color(0xFF410E0B),
-        appBar = primary,
-        onAppBar = Color.White,
-        isDark = false
-    )
-}
-
-val LocalCovePalette = staticCompositionLocalOf { darkPalette(Md2Accent.BLUE) }
-
-/** 主题令牌访问入口：`CoveTheme.colors.primary`（MD2 超集，含 surfaceVariant/outline 等扩展令牌） */
+/** 主题令牌访问入口：`CoveTheme.colors.primary` */
 object CoveTheme {
     val colors: CovePalette
         @ReadOnlyComposable
@@ -229,7 +120,7 @@ object CoveTheme {
         get() = LocalCovePalette.current
 }
 
-/** MD2 字体标尺：比 MD3 默认更紧凑，贴合工具型高信息密度界面 */
+/** Material You 字体标尺：工具型高信息密度界面，略紧凑于 M3 默认 */
 val Md2Typography = Typography(
     h1 = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Light, fontSize = 88.sp, lineHeight = 100.sp, letterSpacing = -1.5.sp),
     h2 = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Light, fontSize = 56.sp, lineHeight = 64.sp, letterSpacing = -0.5.sp),
@@ -246,21 +137,33 @@ val Md2Typography = Typography(
     overline = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 10.sp, lineHeight = 13.sp, letterSpacing = 0.8.sp)
 )
 
-/** MD2 圆角：默认 4dp 小圆角；沿用设置里的三档密度调节 */
-val Md2ShapesCompact = androidx.compose.material.Shapes(
-    small = androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+/** 主题模式：0 跟随系统 / 1 深色 / 2 浅色（展示文案见 Strings.themeSystem/themeDark/themeLight） */
+enum class ThemeMode(val value: Int) {
+    SYSTEM(0), DARK(1), LIGHT(2);
+
+    companion object {
+        fun from(value: Int) = entries.firstOrNull { it.value == value } ?: SYSTEM
+    }
+}
+
+/** 圆角风格：0 标准（M3 默认 8/12/16） / 1 圆润 / 2 紧凑 */
+enum class ShapeStyle(val value: Int) {
+    STANDARD(0), ROUNDED(1), COMPACT(2);
+
+    companion object {
+        fun from(value: Int) = entries.firstOrNull { it.value == value } ?: STANDARD
+    }
+}
+
+private fun shapesOf(small: Int, medium: Int, large: Int) = androidx.compose.material.Shapes(
+    small = androidx.compose.foundation.shape.RoundedCornerShape(small.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(medium.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(large.dp)
 )
 
-val Md2ShapesStandard = androidx.compose.material.Shapes(
-    small = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
-)
-
-val Md2ShapesRounded = androidx.compose.material.Shapes(
-    small = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
-)
+/** M3 圆角标尺：标准 8/12/16，圆润 12/16/24，紧凑 4/6/8 */
+fun coveShapes(style: ShapeStyle): androidx.compose.material.Shapes = when (style) {
+    ShapeStyle.STANDARD -> shapesOf(8, 12, 16)
+    ShapeStyle.ROUNDED -> shapesOf(12, 16, 24)
+    ShapeStyle.COMPACT -> shapesOf(4, 6, 8)
+}

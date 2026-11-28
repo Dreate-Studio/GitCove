@@ -57,6 +57,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.gitcove.app.di.AppContainer
 import com.gitcove.app.domain.model.Commit
+import com.gitcove.app.editor.syntax.SyntaxRegistry
 import com.gitcove.app.domain.model.ConflictAction
 import com.gitcove.app.domain.model.DiffLine
 import com.gitcove.app.domain.model.LineType
@@ -65,7 +66,6 @@ import com.gitcove.app.domain.model.Status
 import com.gitcove.app.i18n.LocalStrings
 import com.gitcove.app.i18n.Strings
 import com.gitcove.app.ui.components.Avatar
-import com.gitcove.app.ui.components.CoveAlertDialog
 import com.gitcove.app.ui.components.CoveBackButton
 import com.gitcove.app.ui.components.CoveButton
 import com.gitcove.app.ui.components.CoveDivider
@@ -73,6 +73,7 @@ import com.gitcove.app.ui.components.CoveOutlinedButton
 import com.gitcove.app.ui.components.CoveSectionTitle
 import com.gitcove.app.ui.components.CoveTopAppBar
 import com.gitcove.app.ui.components.EmptyView
+import com.gitcove.app.ui.components.UnsavedChangesDialog
 import com.gitcove.app.ui.theme.CoveTheme
 import com.gitcove.app.ui.theme.MonoFont
 import com.gitcove.app.util.FileKind
@@ -128,6 +129,11 @@ fun FileViewerScreen(
     val file: File? = repo?.let { safeRepoFile(File(it.path), path) }
     val dirty = kind == FileKind.TEXT && textLoaded && textContent != textOriginal
 
+    // 按文件扩展名取已编译语法（导入语法与内置语法统一注册表；明暗跟随主题）
+    val syntax = remember(path, c.isDark) {
+        SyntaxRegistry.compileFor(container.appContext, path.substringAfterLast('/'), c.isDark)
+    }
+
     // 应用切后台再回到前台时从磁盘重读（外部应用如 MT 管理器改完文件切回即见最新内容）。
     // 文本正在编辑（有未保存改动）时不动用户内容；图片/视频等让差异页重新计算。
     val hostContext = LocalContext.current
@@ -176,31 +182,34 @@ fun FileViewerScreen(
     BackHandler(enabled = dirty) { confirmDiscard = true }
 
     if (confirmDiscard) {
-        CoveAlertDialog(
+        UnsavedChangesDialog(
+            visible = true,
             onDismiss = { confirmDiscard = false },
-            title = S.unsavedTitle,
-            content = { Text(S.unsavedText, style = MaterialTheme.typography.body2) },
-            confirmLabel = S.discardChanges,
-            danger = true,
-            onConfirm = { confirmDiscard = false; nav.popBackStack() },
-            dismissLabel = S.keepEditing
+            onDiscard = { confirmDiscard = false; nav.popBackStack() }
         )
     }
 
     fun saveText() {
         val dir = repo?.let { File(it.path) } ?: return
+        // 先给要写盘的内容拍快照：落盘期间继续打字不会被误标为已保存
+        val snapshot = textContent
+        val conflictFile = isConflict
         scope.launch(Dispatchers.IO) {
-            container.gitCore.writeFile(dir, path, textContent)
+            val result = container.gitCore.writeFile(dir, path, snapshot)
+            if (conflictFile && result.isSuccess) {
+                container.gitCore.markResolved(dir, path)
+                isConflict = false
+            }
+            result
                 .onSuccess {
-                    if (isConflict) {
-                        container.gitCore.markResolved(dir, path)
-                        isConflict = false
-                        withContext(Dispatchers.Main) { snackbar.showSnackbar(S.savedResolved) }
-                    } else {
-                        withContext(Dispatchers.Main) { snackbar.showSnackbar(S.saved) }
-                    }
-                    textOriginal = textContent
+                    // 关键：立刻标记干净（不等提示条）——showSnackbar 是挂起函数，
+                    // 若先把「已保存」提示排在前面的挂起里再更新 textOriginal，
+                    // 提示条显示期间点返回就会误报「未保存」（保存 bug 的根因）
+                    textOriginal = snapshot
                     refreshTick++
+                    withContext(Dispatchers.Main) {
+                        snackbar.showSnackbar(if (conflictFile) S.savedResolved else S.saved)
+                    }
                 }
                 .onFailure {
                     withContext(Dispatchers.Main) { snackbar.showSnackbar(it.message ?: S.saveFailed) }
@@ -272,6 +281,7 @@ fun FileViewerScreen(
                         onBackToWorking = { selectedCommit = null },
                         refreshTick = refreshTick,
                         isConflict = isConflict,
+                        syntax = syntax,
                         onResolve = { resolve(it) },
                         onManualEdit = { nav.navigate(com.gitcove.app.ui.nav.Routes.editor(repoId, path)) }
                     )
@@ -288,6 +298,7 @@ fun FileViewerScreen(
                         textContent = textContent,
                         onTextChange = { textContent = it },
                         isConflict = isConflict,
+                        syntax = syntax,
                         reloadKey = refreshTick
                     )
                 }
@@ -317,6 +328,7 @@ private fun ContentTab(
     textContent: String,
     onTextChange: (String) -> Unit,
     isConflict: Boolean,
+    syntax: com.gitcove.app.editor.syntax.CompiledSyntax? = null,
     reloadKey: Int = 0
 ) {
     val S = LocalStrings.current
@@ -342,6 +354,7 @@ private fun ContentTab(
                     content = textContent,
                     onContentChange = onTextChange,
                     readOnly = kind == FileKind.BINARY,
+                    syntax = syntax,
                     hint = when {
                         kind == FileKind.BINARY -> S.binaryFileHint
                         isConflict -> S.conflictEditorHint
@@ -372,6 +385,7 @@ private fun ContentTab(
                         CodeEditorPane(
                             content = textContent,
                             onContentChange = onTextChange,
+                            syntax = syntax,
                             hint = if (isConflict) S.conflictEditorHint else null
                         )
                     }
@@ -407,6 +421,7 @@ private fun DiffTab(
     onBackToWorking: () -> Unit,
     refreshTick: Int,
     isConflict: Boolean,
+    syntax: com.gitcove.app.editor.syntax.CompiledSyntax? = null,
     onResolve: (ConflictAction) -> Unit,
     onManualEdit: () -> Unit
 ) {
@@ -472,7 +487,7 @@ private fun DiffTab(
                         onManual = onManualEdit
                     )
                     CoveDivider()
-                    DiffLinesView(ui!!.conflictLines, Modifier.fillMaxSize())
+                    DiffLinesView(ui!!.conflictLines, Modifier.fillMaxSize(), syntax)
                 }
             }
             else -> when (kind) {
@@ -484,7 +499,7 @@ private fun DiffTab(
                             color = c.onSurfaceVariant
                         )
                     }
-                    else -> DiffLinesView(ui!!.lines, Modifier.fillMaxSize())
+                    else -> DiffLinesView(ui!!.lines, Modifier.fillMaxSize(), syntax)
                 }
                 FileKind.IMAGE -> when {
                     ui!!.oldImage != null && ui!!.newImage != null ->

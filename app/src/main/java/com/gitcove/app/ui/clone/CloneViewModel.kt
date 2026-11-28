@@ -19,6 +19,17 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
+ * GitHub 仓库分组：登录账号名下的个人仓库 vs 其他个人 / 组织仓库。
+ * 个人仓库置顶展示，克隆时不用在一长串列表里翻找。
+ */
+data class GithubRepoGroups(
+    val personal: List<GitHubRepoInfo>,
+    val org: List<GitHubRepoInfo>
+) {
+    val isEmpty: Boolean get() = personal.isEmpty() && org.isEmpty()
+}
+
+/**
  * 克隆 / 新建 / 导入仓库（功能 1/2/3/4）
  */
 class CloneViewModel(private val c: AppContainer) : ViewModel() {
@@ -27,16 +38,11 @@ class CloneViewModel(private val c: AppContainer) : ViewModel() {
         private set
     var progress by mutableStateOf("")
         private set
-    var githubRepos by mutableStateOf<List<GitHubRepoInfo>>(emptyList())
+    var githubRepos by mutableStateOf(GithubRepoGroups(emptyList(), emptyList()))
         private set
 
     private val msg = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = msg
-
-    /** 发送一次性提示（如系统目录选择器返回了不支持的目录） */
-    fun showMessage(text: String) {
-        msg.tryEmit(text)
-    }
 
     /**
      * 完成回调（含 nav.popBackStack 等导航操作）必须回到主线程执行：
@@ -151,14 +157,30 @@ class CloneViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** 功能 2：从我的 GitHub 选择仓库 */
+    /**
+     * 功能 2：从我的 GitHub 选择仓库。
+     * 先刷新账号缓存拿到登录名，再把列表按「个人 / 其他账号与组织」分组：
+     * - owner == 登录账号 → 个人仓库（置顶）；
+     * - 其余（其他用户名下的协作仓库、组织仓库）→ 组织分组。
+     */
     fun loadMyGithubRepos() {
         viewModelScope.launch(Dispatchers.IO) {
+            // 登录名优先取缓存；失效时用令牌现查一次（失败静默，分组退化为全归组织组）
+            runCatching { c.githubApi.refreshAccountCache() }
+            val myLogin = c.auth.githubAccount?.login?.lowercase()
             c.githubApi.listUserRepos()
-                .onSuccess { githubRepos = it }
-                .onFailure { msg.tryEmit(it.message ?: c.strings.listReposFailed) }
+                .onSuccess { list ->
+                    val (mine, others) = list.partition { repo ->
+                        myLogin != null && repo.ownerLogin.lowercase() == myLogin
+                    }
+                    githubRepos = GithubRepoGroups(mine, others)
+                }
+                .onFailure {
+                    githubRepos = GithubRepoGroups(emptyList(), emptyList())
+                    msg.tryEmit(it.message ?: c.strings.listReposFailed)
+                }
         }
     }
 
-    fun dismissGithubList() { githubRepos = emptyList() }
+    fun dismissGithubList() { githubRepos = GithubRepoGroups(emptyList(), emptyList()) }
 }

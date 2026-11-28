@@ -2,6 +2,7 @@ package com.gitcove.app.ui.clone
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -299,7 +300,7 @@ fun CloneScreen(
 
     if (showGithubList) {
         GithubRepoPickerDialog(
-            repos = vm.githubRepos,
+            groups = vm.githubRepos,
             loading = vm.busy,
             onPick = { repo ->
                 url = repo.clone_url
@@ -387,7 +388,7 @@ private fun DirectoryField(
 
 @Composable
 private fun GithubRepoPickerDialog(
-    repos: List<com.gitcove.app.data.remote.GitHubRepoInfo>,
+    groups: GithubRepoGroups,
     loading: Boolean,
     onPick: (com.gitcove.app.data.remote.GitHubRepoInfo) -> Unit,
     onDismiss: () -> Unit
@@ -399,44 +400,19 @@ private fun GithubRepoPickerDialog(
         onDismiss = onDismiss,
         title = S.githubPickerTitle,
         content = {
-            if (loading && repos.isEmpty()) {
+            if (loading && groups.isEmpty) {
                 Text(S.loading, style = MaterialTheme.typography.body2)
-            } else if (repos.isEmpty()) {
+            } else if (groups.isEmpty) {
                 Text(S.noReposFound, style = MaterialTheme.typography.body2)
             } else {
                 // 注：不要在此处再包 verticalScroll——CoveAlertDialog 内容区自带滚动，
                 // 同向嵌套滚动会在测量阶段抛 IllegalStateException（与身份切换闪退同根因）；
                 // 固定高度仅用于限制空列表时的占位
                 Column(Modifier.heightIn(min = 120.dp, max = 360.dp)) {
-                    repos.forEach { repo ->
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onPick(repo) }
-                                .padding(vertical = 6.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(repo.full_name, style = MaterialTheme.typography.subtitle2)
-                                Spacer(Modifier.width(6.dp))
-                                if (repo.isPrivate) {
-                                    Text(
-                                        S.privateBadge,
-                                        style = MaterialTheme.typography.overline,
-                                        color = c.tertiary
-                                    )
-                                }
-                            }
-                            repo.description?.let {
-                                Text(
-                                    it,
-                                    style = MaterialTheme.typography.caption,
-                                    color = c.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        CoveDivider()
-                    }
+                    // 个人仓库置顶，其他账号 / 组织紧随其后——一眼找到自己的仓库
+                    RepoGroupSection(S.githubSectionPersonal, groups.personal, c, onPick)
+                    if (groups.personal.isNotEmpty() && groups.org.isNotEmpty()) CoveDivider()
+                    RepoGroupSection(S.githubSectionOrg, groups.org, c, onPick)
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -462,4 +438,59 @@ private fun GithubRepoPickerDialog(
         confirmLabel = S.close,
         onConfirm = onDismiss
     )
+}
+
+/** 分组标题 + 该组仓库行（空组不渲染标题） */
+@Composable
+private fun RepoGroupSection(
+    title: String,
+    repos: List<com.gitcove.app.data.remote.GitHubRepoInfo>,
+    c: com.gitcove.app.ui.theme.CovePalette,
+    onPick: (com.gitcove.app.data.remote.GitHubRepoInfo) -> Unit
+) {
+    if (repos.isEmpty()) return
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(c.surfaceVariant)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, style = MaterialTheme.typography.overline, color = c.primary)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            repos.size.toString(),
+            style = MaterialTheme.typography.overline,
+            color = c.onSurfaceVariant
+        )
+    }
+    repos.forEach { repo ->
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onPick(repo) }
+                .padding(vertical = 6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(repo.full_name, style = MaterialTheme.typography.subtitle2)
+                Spacer(Modifier.width(6.dp))
+                if (repo.isPrivate) {
+                    Text(
+                        LocalStrings.current.privateBadge,
+                        style = MaterialTheme.typography.overline,
+                        color = c.tertiary
+                    )
+                }
+            }
+            repo.description?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.caption,
+                    color = c.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+        CoveDivider()
+    }
 }

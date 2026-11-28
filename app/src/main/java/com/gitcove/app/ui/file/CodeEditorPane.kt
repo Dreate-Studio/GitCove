@@ -30,12 +30,16 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gitcove.app.domain.model.DiffLine
 import com.gitcove.app.domain.model.LineType
+import com.gitcove.app.editor.syntax.CompiledSyntax
+import com.gitcove.app.editor.syntax.CompletionEngine
 import com.gitcove.app.ui.components.CoveDivider
 import com.gitcove.app.ui.theme.CoveTheme
 import com.gitcove.app.ui.theme.MonoFont
@@ -52,6 +56,10 @@ import com.gitcove.app.ui.theme.diffColors
  *   纵向滚动，纵向滚动全部交给外层 verticalScroll，行号因此天然同步。
  * - 超大文件（> [NO_WRAP_MAX_LINES] 行）逐键全文测量代价过高，退回软换行模式
  *   （行号可能错位，但该体量下行号栏本身已失去对照意义）。
+ *
+ * 语法高亮：[syntax] 传入已编译语法（按扩展名从 SyntaxRegistry 获取），
+ * 通过 VisualTransformation 对 BasicTextField 内容着色（零布局开销）；
+ * [completionEngine] 为代码自动补全预留（数据源已接通，弹窗 UI 后续版本接入）。
  */
 @Composable
 fun CodeEditorPane(
@@ -59,6 +67,8 @@ fun CodeEditorPane(
     onContentChange: (String) -> Unit,
     readOnly: Boolean = false,
     hint: String? = null,
+    syntax: CompiledSyntax? = null,
+    completionEngine: CompletionEngine? = null,
     modifier: Modifier = Modifier
 ) {
     val c = CoveTheme.colors
@@ -84,6 +94,15 @@ fun CodeEditorPane(
         contentWpx = if (noWrap) {
             runCatching { measurer.measure(AnnotatedString(content), style).size.width }.getOrDefault(0)
         } else 0
+    }
+
+    // 语法高亮变换：CompiledSyntax 内部带逐行 LRU 缓存，逐键只重算当前行
+    val highlight = remember(syntax) {
+        if (syntax != null) {
+            VisualTransformation { text: AnnotatedString -> syntax.transform(text) }
+        } else {
+            VisualTransformation.None
+        }
     }
 
     Column(modifier.fillMaxSize()) {
@@ -145,6 +164,7 @@ fun CodeEditorPane(
                             onValueChange = onContentChange,
                             readOnly = readOnly,
                             textStyle = style,
+                            visualTransformation = highlight,
                             cursorBrush = SolidColor(c.primary),
                             modifier = Modifier
                                 .width(fieldWdp)
@@ -160,6 +180,7 @@ fun CodeEditorPane(
                         onValueChange = onContentChange,
                         readOnly = readOnly,
                         textStyle = style,
+                        visualTransformation = highlight,
                         cursorBrush = SolidColor(c.primary),
                         modifier = Modifier
                             .weight(1f)
@@ -179,12 +200,16 @@ private const val NO_WRAP_MAX_LINES = 3000
 /**
  * 差异行渲染（代码编辑器风格）：左侧增删符号栏 + 等宽内容行，
  * 增删行着背景色，hunk 头与元信息弱化显示。
+ *
+ * 着色语义（用户可感知约定）：新增行绿、删除行红且带删除线；
+ * 未变行 / hunk / 元信息在 [syntax] 提供时按语法着色。
  */
 @Composable
-fun DiffLinesView(lines: List<DiffLine>, modifier: Modifier = Modifier) {
+fun DiffLinesView(lines: List<DiffLine>, modifier: Modifier = Modifier, syntax: CompiledSyntax? = null) {
     val c = CoveTheme.colors
     val dc = diffColors()
     val hScroll = rememberScrollState()
+    val mono = MaterialTheme.typography.caption.copy(fontFamily = MonoFont)
     LazyColumn(modifier.fillMaxSize()) {
         items(lines) { line ->
             val bg = when (line.type) {
@@ -220,17 +245,37 @@ fun DiffLinesView(lines: List<DiffLine>, modifier: Modifier = Modifier) {
                         .width(18.dp)
                         .padding(vertical = 1.dp)
                 )
-                Text(
-                    text = line.text,
-                    style = MaterialTheme.typography.caption,
-                    fontFamily = MonoFont,
-                    color = fg,
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(hScroll)
-                        .padding(vertical = 1.dp)
-                        .padding(start = 2.dp)
-                )
+                when {
+                    // 删除行：红色 + 删除线（与新增绿的语义成对）
+                    line.type == LineType.DEL -> Text(
+                        text = line.text,
+                        style = mono.copy(color = fg, textDecoration = TextDecoration.LineThrough),
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(hScroll)
+                            .padding(vertical = 1.dp)
+                            .padding(start = 2.dp)
+                    )
+                    // 未变行（含 hunk / 元信息除外）按语法着色
+                    line.type == LineType.CONTEXT && syntax != null -> Text(
+                        text = syntax.highlightLine(line.text),
+                        style = mono.copy(color = fg),
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(hScroll)
+                            .padding(vertical = 1.dp)
+                            .padding(start = 2.dp)
+                    )
+                    else -> Text(
+                        text = line.text,
+                        style = mono.copy(color = fg),
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(hScroll)
+                            .padding(vertical = 1.dp)
+                            .padding(start = 2.dp)
+                    )
+                }
             }
         }
     }

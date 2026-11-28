@@ -12,6 +12,13 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
+/** GitHub 仓库归属者（个人 / 组织，用于克隆选择器分组） */
+@Serializable
+data class GitHubRepoOwner(
+    val login: String,
+    val type: String? = null    // "User" / "Organization"
+)
+
 /** GitHub 仓库信息（用于"一键克隆"列表，功能 2） */
 @Serializable
 data class GitHubRepoInfo(
@@ -20,8 +27,14 @@ data class GitHubRepoInfo(
     val ssh_url: String? = null,
     @SerialName("private") val isPrivate: Boolean = false,
     val description: String? = null,
-    val default_branch: String = "main"
-)
+    val default_branch: String = "main",
+    val owner: GitHubRepoOwner? = null,
+    val fork: Boolean = false
+) {
+    /** 归属账号名（owner 缺失时从 full_name 取） */
+    val ownerLogin: String
+        get() = owner?.login ?: full_name.substringBefore('/')
+}
 
 @Serializable
 private data class PullRequestCreated(

@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.gitcove.app.data.git.Diff3
 import com.gitcove.app.data.git.GitCore
 import com.gitcove.app.di.AppContainer
+import com.gitcove.app.editor.syntax.SyntaxRegistry
 import com.gitcove.app.domain.model.DiffLine
 import com.gitcove.app.domain.model.LineType
 import com.gitcove.app.i18n.LocalStrings
@@ -72,6 +73,11 @@ fun DiffScreen(
     var loading by remember { mutableStateOf(true) }
     var isConflict by remember { mutableStateOf(false) }
     var repoDir by remember { mutableStateOf<File?>(null) }
+    // 按扩展名取已编译语法：差异行未变部分语法着色（删除红划线 / 新增绿由 DiffLinesView 固定）
+    val dark = CoveTheme.colors.isDark
+    val syntax = remember(path, dark) {
+        SyntaxRegistry.compileFor(container.appContext, path.substringAfterLast('/'), dark)
+    }
     // 冲突模式：三版本 + 分块 + 决定（与冲突解决器共用数据结构）
     var sides by remember { mutableStateOf<GitCore.ConflictSides?>(null) }
     var chunks by remember { mutableStateOf<List<Diff3.Chunk>?>(null) }
@@ -269,8 +275,8 @@ fun DiffScreen(
                         }
                     } else {
                         // 复用编辑器风格差异视图：行首 +/- 符号栏 + 增绿删红行背景
-                        // （删除红 / 增加绿的语义与文件查看页差异 Tab 完全一致）
-                        DiffLinesView(lines, Modifier.fillMaxSize())
+                        // （删除红划线 / 增加绿 + 未变行语法着色，与文件查看页差异 Tab 完全一致）
+                        DiffLinesView(lines, Modifier.fillMaxSize(), syntax)
                     }
                 }
             }

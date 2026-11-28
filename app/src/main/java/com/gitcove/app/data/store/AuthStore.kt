@@ -227,6 +227,11 @@ class AuthStore(context: Context) {
         get() = ShapeStyle.from(prefs.getInt("shape_style", 0))
         set(value) = prefs.edit().putInt("shape_style", value.value).apply()
 
+    /** Material You 动态取色（Android 12+ 跟随壁纸；关闭则用强调色播种的静态方案） */
+    var dynamicColor: Boolean
+        get() = prefs.getBoolean("dynamic_color", true)
+        set(value) = prefs.edit().putBoolean("dynamic_color", value).apply()
+
     /** 默认保存目录：新建 / 克隆仓库时默认使用的父目录；null 表示使用应用默认仓库根 */
     var defaultRepoParent: String?
         get() = prefs.getString("default_repo_parent", null)?.takeIf { it.isNotBlank() }

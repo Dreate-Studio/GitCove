@@ -26,6 +26,7 @@ import com.gitcove.app.ui.settings.GitIdentityScreen
 import com.gitcove.app.ui.settings.LogScreen
 import com.gitcove.app.ui.settings.SettingsScreen
 import com.gitcove.app.ui.settings.SshScreen
+import com.gitcove.app.ui.settings.SyntaxScreen
 import com.gitcove.app.ui.settings.SyncScreen
 import com.gitcove.app.ui.settings.UpdateScreen
 
@@ -37,6 +38,7 @@ object Routes {
     const val SETTINGS_AUTH = "settings/auth"
     const val SETTINGS_SSH = "settings/ssh"
     const val SETTINGS_APPEARANCE = "settings/appearance"
+    const val SETTINGS_SYNTAX = "settings/syntax"
     const val SETTINGS_SYNC = "settings/sync"
     const val SETTINGS_AI = "settings/ai"
     const val SETTINGS_BACKUP = "settings/backup"
@@ -101,6 +103,10 @@ fun GitCoveNavHost(container: AppContainer) {
 
         composable(Routes.SETTINGS_APPEARANCE) {
             AppearanceScreen(container = container, nav = nav)
+        }
+
+        composable(Routes.SETTINGS_SYNTAX) {
+            SyntaxScreen(container = container, nav = nav)
         }
 
         composable(Routes.SETTINGS_SYNC) {

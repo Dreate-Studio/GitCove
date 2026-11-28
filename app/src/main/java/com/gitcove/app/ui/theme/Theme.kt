@@ -1,7 +1,5 @@
 package com.gitcove.app.ui.theme
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -10,53 +8,28 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import android.app.Activity
-import com.gitcove.app.ui.theme.Md2ShapesCompact
-import com.gitcove.app.ui.theme.Md2ShapesRounded
-import com.gitcove.app.ui.theme.Md2ShapesStandard
 
 /**
- * GitCove 主题（MD2）：整体风格对齐 MP 管理器那类 Android 工具应用。
+ * GitCove 主题（Material You / Material Design 3）。
  *
- * - 颜色：MD2 双色系（primary / primaryVariant + secondary / secondaryVariant）+ 扩展令牌
- * - 字体：MD2 标尺（h6 / subtitle1 / body2 / caption / overline），略收紧行高
- * - 圆角：默认 4dp（MD2 规范），设置里可选紧凑 / 标准 / 圆润三档
- * - 强调色：MD2 无 Material You 动态取色，改为设置页显式选择强调色
+ * - **动态取色（核心）**：Android 12+ 默认开启 [dynamicColor]，用系统按 AOSP
+ *   取色逻辑从壁纸生成的调色板，应用与 System UI 同源换色（官方文档要求）；
+ *   Android 12 以下 / 用户关闭时退回强调色播种的静态 M3 方案；
+ * - 颜色映射见 [M3.kt]：前景用 accent、背景用 neutral、层级靠 tonal 抬升；
+ * - 字体：紧凑标尺（见 [Md2Typography]）；圆角：M3 标尺，设置里三档可调；
+ * - 拉伸过度滚动（stretch overscroll）：Material You 动效，恢复系统默认行为
+ *   （Android 12+ 拉伸、以下回弹），不再全局禁用。
  */
-
-/** MD2 圆角风格：0 标准（2/4/4/8） / 1 圆润（4/8/12/16） / 2 紧凑（2/3/4/6） */
-enum class ShapeStyle(val value: Int) {
-    STANDARD(0), ROUNDED(1), COMPACT(2);
-
-    companion object {
-        fun from(value: Int) = entries.firstOrNull { it.value == value } ?: STANDARD
-    }
-}
-
-/** 主题模式：0 跟随系统 / 1 深色 / 2 浅色（展示文案见 Strings.themeSystem/themeDark/themeLight） */
-enum class ThemeMode(val value: Int) {
-    SYSTEM(0), DARK(1), LIGHT(2);
-
-    companion object {
-        fun from(value: Int) = entries.firstOrNull { it.value == value } ?: SYSTEM
-    }
-}
-
-@Composable
-private fun m2Shapes(style: ShapeStyle) = when (style) {
-    ShapeStyle.STANDARD -> Md2ShapesStandard
-    ShapeStyle.ROUNDED -> Md2ShapesRounded
-    ShapeStyle.COMPACT -> Md2ShapesCompact
-}
-
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GitCoveTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     accent: Md2Accent = Md2Accent.BLUE,
     shapeStyle: ShapeStyle = ShapeStyle.STANDARD,
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val dark = when (themeMode) {
@@ -64,36 +37,32 @@ fun GitCoveTheme(
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
     }
-    // MD2：不再跟随壁纸取色（Material You 属于 M3 设计语言），强调色由设置页显式选择
-    val palette = remember(dark, accent) {
-        if (dark) darkPalette(accent) else lightPalette(accent)
+    val context = LocalContext.current
+    val palette = remember(dark, accent, shapeStyle, dynamicColor, context) {
+        val fallback = coveColorScheme(dark, accent)
+        val scheme = if (dynamicColor) coveDynamicScheme(context, dark, fallback) else fallback
+        paletteFromScheme(scheme, dark)
     }
 
-    // 关闭 Android 12+ 的拉伸过度滚动（stretch overscroll）：列表滑到边缘时内容被
-    // 整体拉长、露出一大片窗口底色，长内容页上看着像“滑出一片空白”；工具型应用
-    // （MP 管理器一类）也不使用该效果，全局禁用
-    CompositionLocalProvider(
-        LocalCovePalette provides palette,
-        LocalOverscrollConfiguration provides null
-    ) {
+    CompositionLocalProvider(LocalCovePalette provides palette) {
         SystemBars(palette)
         MaterialTheme(
             colors = palette.toMaterialColors(),
             typography = Md2Typography,
-            shapes = m2Shapes(shapeStyle),
+            shapes = coveShapes(shapeStyle),
             content = content
         )
     }
 }
 
 /**
- * 系统栏（MD2 规范：状态栏与顶部应用栏同色、导航栏跟随背景）。
+ * 系统栏（Material You：状态栏与顶部应用栏同色、导航栏跟随背景，全 tonal 无色带）。
  *
  * v0.4.8 起全版本统一 edge-to-edge（见 MainActivity）：
  * - Android 15+：statusBarColor / navigationBarColor 为空操作（系统强制透明），
  *   状态栏透出 CoveTopAppBar 铺上去的 appBar 底色；
  * - Android 14-：颜色设置仍生效，配合 CoveTopAppBar 的 safeDrawing 顶部避让，
- *   同样呈现"状态栏与应用栏同色"的 MD2 效果。
+ *   同样呈现"状态栏与应用栏同色"的效果。
  * 内容避让统一由 WindowInsets 处理（safeDrawing / imePadding / Scaffold insets）。
  * 注意：这里绝不能再调 setDecorFitsSystemWindows(true) —— SideEffect 每次重组都会
  * 重跑，会把 MainActivity 设的 edge-to-edge(false) 改回去；正是此前"部分系统上
@@ -106,7 +75,7 @@ private fun SystemBars(palette: CovePalette) {
     val window = findActivity(view.context)?.window ?: return
     SideEffect {
         @Suppress("DEPRECATION")
-        window.statusBarColor = palette.appBarElevatedColor().toArgb()
+        window.statusBarColor = palette.appBar.toArgb()
         @Suppress("DEPRECATION")
         window.navigationBarColor = palette.background.toArgb()
         WindowCompat.getInsetsController(window, view).apply {

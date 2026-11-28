@@ -86,6 +86,13 @@ class AppContainer(context: Context) {
         shapeStyle.value = style
     }
 
+    /** Material You 动态取色（响应式 + 持久化；Android 12+ 生效） */
+    val dynamicColor = mutableStateOf(auth.dynamicColor)
+    fun setDynamicColor(value: Boolean) {
+        auth.dynamicColor = value
+        dynamicColor.value = value
+    }
+
     /** 当前生效文案（响应式：读取 appLanguage 状态，切换语言立即全局生效；ViewModel 亦可在任意线程读取） */
     val strings: Strings get() = resolveStrings(appLanguage.value)
 }

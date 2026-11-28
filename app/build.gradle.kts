@@ -22,8 +22,8 @@ android {
         applicationId = "com.gitcove.app"
         minSdk = 26          // API 26+：满足 JGit 所需 java.nio.file / java.time
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.0.0"   // 首个正式版（v1.0.0）；versionCode 持续递增保证可覆盖安装
+        versionCode = 28
+        versionName = "1.1.0"   // Material You 改版 + 语法高亮 + 保存修复；versionCode 持续递增保证可覆盖安装
 
         // GitHub OAuth 浏览器授权：Custom Scheme 回调（gitcove://callback）+ PKCE（强制 S256）。
         // OAuth App 换 token 必须携带 client_secret：直接内置在源码里——
@@ -106,8 +106,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
-    // Material Design 2（MD2）：界面组件全部基于 Compose Material 1.x
+    // Material Design 2（MD2）：界面组件基于 Compose Material 1.x
     implementation("androidx.compose.material:material")
+    // Material Design 3：Material You 动态取色（dynamicColorScheme）与 M3 色板
+    implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
     // 头像图片加载（磁盘/内存缓存、异步加载）

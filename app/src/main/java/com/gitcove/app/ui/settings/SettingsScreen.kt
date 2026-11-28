@@ -20,6 +20,7 @@ import androidx.compose.material.Scaffold
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Backup
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.gitcove.app.di.AppContainer
+import com.gitcove.app.editor.syntax.SyntaxRegistry
 import com.gitcove.app.i18n.LocalStrings
 import com.gitcove.app.ui.components.CoveAlertDialog
 import com.gitcove.app.ui.components.CoveBackButton
@@ -125,6 +127,13 @@ fun SettingsScreen(
                 title = S.sectionAppearance,
                 subtitle = appearanceSub,
                 onClick = { nav.navigate(Routes.SETTINGS_APPEARANCE) }
+            )
+            CoveDivider(insetStart = 56)
+            SettingsNavItem(
+                icon = Icons.Outlined.Code,
+                title = S.navSyntax,
+                subtitle = S.syntaxSubCount(SyntaxRegistry.all(context).size),
+                onClick = { nav.navigate(Routes.SETTINGS_SYNTAX) }
             )
             CoveDivider(insetStart = 56)
             SettingsNavItem(

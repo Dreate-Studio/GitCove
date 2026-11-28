@@ -36,7 +36,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
-import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Divider
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
@@ -71,7 +70,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.gitcove.app.ui.theme.CoveTheme
-import com.gitcove.app.ui.theme.appBarElevatedColor
 import com.gitcove.app.ui.theme.luminance
 
 /**
@@ -82,7 +80,7 @@ import com.gitcove.app.ui.theme.luminance
  * 密集文本字段（filler 风格）、MD2 Tab / Chip / 分段按钮 / 底部抽屉。
  */
 
-/** MD2 应用栏：56dp，appBar 底色 + 4dp 投影，支持副标题（返回键可选） */
+/** 应用栏：56dp，M3 tonal surface（appBar 色，无投影——层级靠色调抬升），支持副标题（返回键可选） */
 @Composable
 fun CoveTopAppBar(
     title: String,
@@ -96,7 +94,7 @@ fun CoveTopAppBar(
     Surface(
         color = c.appBar,
         contentColor = c.onAppBar,
-        elevation = 4.dp,
+        elevation = 0.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -245,7 +243,7 @@ fun CoveListRow(
 private fun Modifier.combinedRowClickable(onClick: () -> Unit, onLongClick: () -> Unit): Modifier =
     this.combinedClickable(onClick = onClick, onLongClick = onLongClick)
 
-/** MD2 Tab 行：应用栏同色背景 + 2dp 指示条 */
+/** Tab 行：应用栏同色 tonal 背景 + 主色指示条（M3 无投影） */
 @Composable
 fun CoveTabRow(
     tabs: List<String>,
@@ -258,7 +256,7 @@ fun CoveTabRow(
     TabRow(
         selectedTabIndex = selectedIndex,
         modifier = modifier.fillMaxWidth(),
-        backgroundColor = c.appBarElevatedColor(),
+        backgroundColor = c.appBar,
         contentColor = c.onAppBar,
         indicator = { positions ->
             Box(
@@ -289,7 +287,7 @@ fun CoveTabRow(
     }
 }
 
-/** MD2 Chip（选择/过滤）：32dp 药丸，选中主色填充 */
+/** M3 Chip（选择/过滤）：药丸形，选中 secondaryContainer 填充 */
 @Composable
 fun CoveChip(
     label: String,
@@ -301,9 +299,9 @@ fun CoveChip(
     val c = CoveTheme.colors
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) c.primary.copy(alpha = 0.14f) else Color.Transparent,
-        contentColor = if (selected) c.primary else c.onSurfaceVariant,
-        border = BorderStroke(1.dp, if (selected) c.primary else c.outline),
+        color = if (selected) c.secondaryContainer else Color.Transparent,
+        contentColor = if (selected) c.onSecondaryContainer else c.onSurfaceVariant,
+        border = BorderStroke(1.dp, if (selected) c.secondaryContainer else c.outline),
         elevation = 0.dp,
         modifier = modifier
     ) {
@@ -317,7 +315,7 @@ fun CoveChip(
     }
 }
 
-/** MD2 分段按钮（替代 M3 SegmentedButton）：4dp 圆角分段，选中段主色填充 */
+/** M3 分段按钮：圆角分段，选中段 secondaryContainer 填充 */
 @Composable
 fun CoveSegmentedRow(
     options: List<String>,
@@ -330,16 +328,16 @@ fun CoveSegmentedRow(
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
             val shape = when {
-                options.size == 1 -> RoundedCornerShape(4.dp)
-                index == 0 -> RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp)
-                index == options.lastIndex -> RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)
+                options.size == 1 -> RoundedCornerShape(8.dp)
+                index == 0 -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
+                index == options.lastIndex -> RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp)
                 else -> RoundedCornerShape(0.dp)
             }
             Surface(
                 shape = shape,
-                color = if (selected) c.primary else Color.Transparent,
-                contentColor = if (selected) c.onPrimary else c.onSurface,
-                border = BorderStroke(1.dp, if (selected) c.primary else c.outline),
+                color = if (selected) c.secondaryContainer else Color.Transparent,
+                contentColor = if (selected) c.onSecondaryContainer else c.onSurface,
+                border = BorderStroke(1.dp, if (selected) c.secondaryContainer else c.outline),
                 modifier = Modifier.weight(1f)
             ) {
                 Box(
@@ -428,7 +426,7 @@ fun CoveTextField(
     }
 }
 
-/** MD2 主按钮（contained，2dp 投影） */
+/** M3 主按钮（filled）：全圆角药丸，tonal 无投影 */
 @Composable
 fun CoveButton(
     text: String,
@@ -445,9 +443,9 @@ fun CoveButton(
         enabled = enabled,
         colors = if (danger) ButtonDefaults.buttonColors(backgroundColor = c.error, contentColor = c.onError)
         else ButtonDefaults.buttonColors(backgroundColor = c.primary, contentColor = c.onPrimary),
-        shape = RoundedCornerShape(4.dp),
-        elevation = ButtonDefaults.elevation(defaultElevation = 2.dp, pressedElevation = 8.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+        shape = RoundedCornerShape(50),
+        elevation = ButtonDefaults.elevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp)
     ) {
         if (icon != null) {
             icon()
@@ -457,7 +455,7 @@ fun CoveButton(
     }
 }
 
-/** MD2 描边按钮 */
+/** M3 描边按钮：全圆角药丸 */
 @Composable
 fun CoveOutlinedButton(
     text: String,
@@ -471,10 +469,10 @@ fun CoveOutlinedButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        shape = RoundedCornerShape(4.dp),
+        shape = RoundedCornerShape(50),
         border = BorderStroke(1.dp, if (enabled) c.outline else c.outline.copy(alpha = 0.4f)),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = c.primary),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 8.dp)
     ) {
         if (icon != null) {
             icon()
@@ -504,18 +502,6 @@ fun CoveProgressBar(modifier: Modifier = Modifier, progress: Float? = null) {
     }
 }
 
-/** 居中 Loading */
-@Composable
-fun CoveLoading(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            color = CoveTheme.colors.primary,
-            strokeWidth = 2.5.dp,
-            modifier = Modifier.size(32.dp)
-        )
-    }
-}
-
 /** MD2 底部抽屉（Dialog 实现，避免依赖 M3 ModalBottomSheet；点击抽屉上方空白区域关闭） */
 @Composable
 fun CoveBottomSheet(
@@ -539,10 +525,10 @@ fun CoveBottomSheet(
             )
             Surface(
                 modifier = modifier.fillMaxWidth(),
-                color = c.surface,
+                color = c.surfaceVariant,
                 contentColor = c.onSurface,
-                elevation = 8.dp,
-                shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+                elevation = 0.dp,
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
             ) {
                 // 导航栏避让（同 CoveTopAppBar 的 statusBarsPadding：Dialog 窗口未被
                 // 系统避让时为真实高度，已避让时为 0，两者自适应），Surface 底色延伸到手势条后面
@@ -626,7 +612,7 @@ fun CoveEmptyState(text: String, modifier: Modifier = Modifier, icon: (@Composab
 }
 
 /**
- * MD2 通用对话框：4dp 圆角、24dp 投影、surface 底 + 标题/内容/双按钮。
+ * M3 通用对话框：28dp 圆角、tonal 底（surfaceVariant，无投影）+ 标题/内容/双按钮。
  *
  * 不用 M2 AlertDialog：其内部按「标题/正文首末行基线」计算位置，正文槽里放
  * 自定义组合（路径行、按钮行、固定高列表…）时几何会错乱——内容被推到对话框
@@ -649,10 +635,10 @@ fun CoveAlertDialog(
     val maxH = (LocalConfiguration.current.screenHeightDp * 0.85f).dp
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(4.dp),
-            color = c.surface,
+            shape = RoundedCornerShape(28.dp),
+            color = c.surfaceVariant,
             contentColor = c.onSurface,
-            elevation = 24.dp,
+            elevation = 0.dp,
             modifier = Modifier.fillMaxWidth().heightIn(max = maxH)
         ) {
             Column {

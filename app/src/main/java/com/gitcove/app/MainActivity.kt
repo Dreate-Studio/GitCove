@@ -45,7 +45,8 @@ class MainActivity : ComponentActivity() {
                 GitCoveTheme(
                     themeMode = container.themeMode.value,
                     accent = container.accent.value,
-                    shapeStyle = container.shapeStyle.value
+                    shapeStyle = container.shapeStyle.value,
+                    dynamicColor = container.dynamicColor.value
                 ) {
                     // 键盘避让：edge-to-edge（全版本）下窗口不随键盘缩小，必须用 IME insets；
                     // 根容器铺主题背景色，任何 inset 过渡区域露出的都是主题色而非启动底色。

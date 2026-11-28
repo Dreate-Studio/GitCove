@@ -23,10 +23,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.gitcove.app.di.AppContainer
+import com.gitcove.app.editor.syntax.KeywordCompletionEngine
+import com.gitcove.app.editor.syntax.SyntaxRegistry
 import com.gitcove.app.i18n.LocalStrings
-import com.gitcove.app.ui.components.CoveAlertDialog
 import com.gitcove.app.ui.components.CoveBackButton
 import com.gitcove.app.ui.components.CoveTopAppBar
+import com.gitcove.app.ui.components.UnsavedChangesDialog
 import com.gitcove.app.ui.file.CodeEditorPane
 import com.gitcove.app.ui.theme.CoveTheme
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +56,11 @@ fun EditorScreen(
     // 有未保存修改时拦截返回
     var confirmDiscard by remember { mutableStateOf(false) }
     val dirty = loaded && content != original
+    // 按扩展名取已编译语法（编辑器 / 差异 / 冲突共用注册表与实例缓存；明暗跟随主题）
+    val dark = CoveTheme.colors.isDark
+    val syntax = remember(path, dark) {
+        SyntaxRegistry.compileFor(container.appContext, path.substringAfterLast('/'), dark)
+    }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -70,14 +77,10 @@ fun EditorScreen(
     BackHandler(enabled = dirty) { confirmDiscard = true }
 
     if (confirmDiscard) {
-        CoveAlertDialog(
+        UnsavedChangesDialog(
+            visible = true,
             onDismiss = { confirmDiscard = false },
-            title = S.unsavedTitle,
-            content = { Text(S.unsavedText, style = MaterialTheme.typography.body2) },
-            confirmLabel = S.discardChanges,
-            danger = true,
-            onConfirm = { confirmDiscard = false; nav.popBackStack() },
-            dismissLabel = S.keepEditing
+            onDiscard = { confirmDiscard = false; nav.popBackStack() }
         )
     }
 
@@ -128,10 +131,12 @@ fun EditorScreen(
             if (!loaded) {
                 Text(S.loading, style = MaterialTheme.typography.caption, modifier = Modifier.padding(12.dp))
             } else {
-                // 与文件查看页同款代码编辑器（行号 + 长行不折行 + 贴底跟随）
+                // 与文件查看页同款代码编辑器（行号 + 语法高亮 + 长行不折行 + 贴底跟随）
                 CodeEditorPane(
                     content = content,
                     onContentChange = { content = it },
+                    syntax = syntax,
+                    completionEngine = remember { KeywordCompletionEngine() },
                     hint = if (isConflict) S.conflictEditorHint else null,
                     modifier = Modifier.fillMaxSize()
                 )
