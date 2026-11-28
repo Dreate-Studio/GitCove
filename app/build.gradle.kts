@@ -22,8 +22,8 @@ android {
         applicationId = "com.gitcove.app"
         minSdk = 26          // API 26+：满足 JGit 所需 java.nio.file / java.time
         targetSdk = 35
-        versionCode = 28
-        versionName = "1.1.0"   // Material You 改版 + 语法高亮 + 保存修复；versionCode 持续递增保证可覆盖安装
+        versionCode = 29
+        versionName = "1.2.0"   // 编辑器行数状态栏 + 仓库选择弹窗滚动修复 + 文案清理 + docs；versionCode 持续递增保证可覆盖安装
 
         // GitHub OAuth 浏览器授权：Custom Scheme 回调（gitcove://callback）+ PKCE（强制 S256）。
         // OAuth App 换 token 必须携带 client_secret：直接内置在源码里——

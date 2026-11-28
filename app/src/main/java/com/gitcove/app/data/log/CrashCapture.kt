@@ -80,5 +80,5 @@ object CrashCapture {
     }
 
     /** 读取崩溃文件内容（查看全文） */
-    fun read(file: File): String = runCatching { file.readText() }.getOrDefault("(读取失败)")
+    fun read(file: File): String = runCatching { file.readText() }.getOrDefault("读取失败")
 }

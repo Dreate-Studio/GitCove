@@ -132,7 +132,7 @@ fun RepoScreen(
             CoveTopAppBar(
                 title = vm.repo?.name ?: "…",
                 subtitle = buildString {
-                    append(if (st?.detached == true) "(detached HEAD @ ${st.branch.take(8)})" else st?.branch ?: "")
+                    append(if (st?.detached == true) "detached HEAD @ ${st.branch.take(8)}" else st?.branch ?: "")
                     if ((st?.ahead ?: 0) > 0) append("  ↑${st!!.ahead}")
                     if ((st?.behind ?: 0) > 0) append("  ↓${st!!.behind}")
                 },

@@ -29,7 +29,10 @@ class CompiledSyntax private constructor(
     private val types: Set<String> = def.types.map { norm(it) }.toSet()
     private val constants: Set<String> = def.constants.map { norm(it) }.toSet()
     private val customRules: List<Pair<Regex, TokenStyle>> = def.rules.mapNotNull { r ->
-        val style = TokenStyle.entries.firstOrNull { it.name == r.style } ?: return@mapNotNull null
+        // 风格名忽略大小写匹配（内置语法与文档都用小写，如 "annotation"；
+        // 曾经的严格相等会把这类规则静默丢弃，C 预处理指令因此不再着色）
+        val style = TokenStyle.entries.firstOrNull { it.name.equals(r.style.trim(), ignoreCase = true) }
+            ?: return@mapNotNull null
         runCatching { Regex(r.regex) }.getOrNull()?.let { it to style }
     }
     private val stringChars: CharArray = def.stringChars.mapNotNull { it.firstOrNull() }.toCharArray()

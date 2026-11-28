@@ -23,13 +23,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -40,13 +43,15 @@ import com.gitcove.app.domain.model.DiffLine
 import com.gitcove.app.domain.model.LineType
 import com.gitcove.app.editor.syntax.CompiledSyntax
 import com.gitcove.app.editor.syntax.CompletionEngine
+import com.gitcove.app.i18n.LocalStrings
 import com.gitcove.app.ui.components.CoveDivider
 import com.gitcove.app.ui.theme.CoveTheme
 import com.gitcove.app.ui.theme.MonoFont
 import com.gitcove.app.ui.theme.diffColors
 
 /**
- * 代码编辑器面板：固定行号栏 + 等宽文本区，共用一个纵向滚动。
+ * 代码编辑器面板：固定行号栏 + 等宽文本区，共用一个纵向滚动，底部行数状态栏
+ * （光标行 / 总行数 / 选区字符数）。
  *
  * 实现要点（长行不软换行）：
  * - 行号按「逻辑行」逐行生成，而 BasicTextField 软换行时一行内容会占多个视觉行，
@@ -73,6 +78,7 @@ fun CodeEditorPane(
 ) {
     val c = CoveTheme.colors
     val density = LocalDensity.current
+    val S = LocalStrings.current
     val scroll = rememberScrollState()
     val fontSize = 12.5f
     val lineHsp = 17f
@@ -85,6 +91,18 @@ fun CodeEditorPane(
     )
     val lineCount = content.split('\n').size.coerceAtLeast(1)
     val lineHpx = with(density) { lineHsp.sp.toPx() }
+
+    // 用 TextFieldValue 承载输入以跟踪光标 / 选区（行数状态栏需要）：
+    // 外部整体重置内容（如重新载入文件）时同步重置；打字引起的变化由
+    // onValueChange 先改 tv 再经 onContentChange 回写，content 与 tv.text 一致，不会误重置
+    var tv by remember { mutableStateOf(TextFieldValue(content)) }
+    LaunchedEffect(content) {
+        if (tv.text != content) tv = TextFieldValue(content)
+    }
+    val selStart = tv.selection.start.coerceIn(0, tv.text.length)
+    val selEnd = tv.selection.end.coerceIn(0, tv.text.length)
+    val cursorLine = tv.text.substring(0, selStart).count { it == '\n' } + 1
+    val selChars = (selEnd - selStart).coerceAtLeast(0)
 
     // 预测量内容最宽行（无约束 → 不会折行，得到真实单行宽度）
     val noWrap = lineCount <= NO_WRAP_MAX_LINES
@@ -118,7 +136,7 @@ fun CodeEditorPane(
             CoveDivider()
         }
 
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val minFieldHpx = constraints.maxHeight.coerceAtLeast(0)
             val fieldHpx = (lineCount * lineHpx).toInt().coerceAtLeast(minFieldHpx)
             val fieldHdp = with(density) { fieldHpx.toDp() }
@@ -160,8 +178,11 @@ fun CodeEditorPane(
                     // 定宽不折行：超宽部分横向滚动，行号与内容永远逐行对齐
                     Box(Modifier.horizontalScroll(rememberScrollState())) {
                         BasicTextField(
-                            value = content,
-                            onValueChange = onContentChange,
+                            value = tv,
+                            onValueChange = {
+                                tv = it
+                                onContentChange(it.text)
+                            },
                             readOnly = readOnly,
                             textStyle = style,
                             visualTransformation = highlight,
@@ -176,8 +197,11 @@ fun CodeEditorPane(
                 } else {
                     // 超大文件退回软换行（见类注释）
                     BasicTextField(
-                        value = content,
-                        onValueChange = onContentChange,
+                        value = tv,
+                        onValueChange = {
+                            tv = it
+                            onContentChange(it.text)
+                        },
                         readOnly = readOnly,
                         textStyle = style,
                         visualTransformation = highlight,
@@ -190,6 +214,22 @@ fun CodeEditorPane(
                     )
                 }
             }
+        }
+
+        // 行数状态栏：光标行 / 总行数；有选区时附选区字符数
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(c.surfaceVariant.copy(alpha = 0.55f))
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                if (selChars > 0) S.editorLinePosSel(cursorLine, lineCount, selChars)
+                else S.editorLinePos(cursorLine, lineCount),
+                style = MaterialTheme.typography.overline,
+                color = c.onSurfaceVariant
+            )
         }
     }
 }

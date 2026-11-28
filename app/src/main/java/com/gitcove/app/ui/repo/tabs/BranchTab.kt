@@ -80,7 +80,7 @@ fun BranchTab(
             SectionHeader(S.currentBranch)
             Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                 Text(
-                    if (st?.detached == true) "(detached) ${st.branch.take(10)}" else st?.branch ?: "",
+                    if (st?.detached == true) "detached · ${st.branch.take(10)}" else st?.branch ?: "",
                     style = MaterialTheme.typography.subtitle1
                 )
                 Text(
