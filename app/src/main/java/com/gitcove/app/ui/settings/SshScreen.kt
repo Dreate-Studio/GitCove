@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.gitcove.app.data.auth.SshKeyGen
 import com.gitcove.app.di.AppContainer
 import com.gitcove.app.i18n.LocalStrings
+import com.gitcove.app.ui.components.CoveAlertDialog
 import com.gitcove.app.ui.components.CoveBackButton
 import com.gitcove.app.ui.components.CoveChip
 import com.gitcove.app.ui.components.CoveDivider
@@ -124,10 +125,10 @@ fun SshScreen(
         var name by remember { mutableStateOf("gitcove_key") }
         var comment by remember { mutableStateOf(container.auth.defaultIdentity()?.email.orEmpty()) }
         var type by remember { mutableStateOf(SshKeyGen.KeyType.ECDSA256) }
-        AlertDialog(
-            onDismissRequest = { sshGenDialog = false },
-            title = { Text(S.genSshTitle, style = MaterialTheme.typography.subtitle1) },
-            text = {
+        CoveAlertDialog(
+            onDismiss = { sshGenDialog = false },
+            title = S.genSshTitle,
+            content = {
                 Column {
                     CoveTextField(
                         value = name,
@@ -150,23 +151,20 @@ fun SshScreen(
                     )
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch(Dispatchers.IO) {
-                            SshKeyGen.generate(container.auth, name, type, comment)
-                                .onSuccess { key ->
-                                    sshKeys = container.auth.sshKeys()
-                                    sshShowPub = key.publicKey
-                                    sshGenDialog = false
-                                }
-                                .onFailure { sshGenDialog = false }
+            confirmLabel = S.generate,
+            confirmEnabled = name.isNotBlank(),
+            onConfirm = {
+                scope.launch(Dispatchers.IO) {
+                    SshKeyGen.generate(container.auth, name, type, comment)
+                        .onSuccess { key ->
+                            sshKeys = container.auth.sshKeys()
+                            sshShowPub = key.publicKey
+                            sshGenDialog = false
                         }
-                    },
-                    enabled = name.isNotBlank()
-                ) { Text(S.generate) }
+                        .onFailure { sshGenDialog = false }
+                }
             },
-            dismissButton = { TextButton(onClick = { sshGenDialog = false }) { Text(S.cancel) } }
+            dismissLabel = S.cancel
         )
     }
 
@@ -174,10 +172,10 @@ fun SshScreen(
     if (sshImportDialog) {
         var name by remember { mutableStateOf("") }
         var privateKey by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { sshImportDialog = false },
-            title = { Text(S.importSshTitle, style = MaterialTheme.typography.subtitle1) },
-            text = {
+        CoveAlertDialog(
+            onDismiss = { sshImportDialog = false },
+            title = S.importSshTitle,
+            content = {
                 Column {
                     CoveTextField(
                         value = name,
@@ -201,44 +199,41 @@ fun SshScreen(
                     )
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        // 公钥由 JSch 从私钥推导（解析公钥 blob 首字段 = 算法名）
-                        scope.launch(Dispatchers.IO) {
-                            runCatching {
-                                val jsch = com.jcraft.jsch.JSch()
-                                val tmp = java.io.File.createTempFile("import_", "_key")
-                                tmp.writeText(privateKey.trim() + "\n")
-                                val kp = com.jcraft.jsch.KeyPair.load(jsch, tmp.absolutePath)
-                                val blob = kp.getPublicKeyBlob()
-                                    ?: throw IllegalStateException(S.derivePubFailed)
-                                val bb = java.nio.ByteBuffer.wrap(blob)
-                                val len = bb.int
-                                val algo = ByteArray(len).also { bb.get(it) }.toString(Charsets.US_ASCII)
-                                val b64 = java.util.Base64.getEncoder().encodeToString(blob)
-                                val pub = "$algo $b64 ${name.trim()}"
-                                container.auth.saveSshKey(name.trim(), privateKey, pub)
-                                tmp.delete()
-                            }.onSuccess {
-                                sshKeys = container.auth.sshKeys()
-                                sshImportDialog = false
-                            }
-                        }
-                    },
-                    enabled = name.isNotBlank() && privateKey.contains("PRIVATE KEY")
-                ) { Text(S.importAction) }
+            confirmLabel = S.importAction,
+            confirmEnabled = name.isNotBlank() && privateKey.contains("PRIVATE KEY"),
+            onConfirm = {
+                // 公钥由 JSch 从私钥推导（解析公钥 blob 首字段 = 算法名）
+                scope.launch(Dispatchers.IO) {
+                    runCatching {
+                        val jsch = com.jcraft.jsch.JSch()
+                        val tmp = java.io.File.createTempFile("import_", "_key")
+                        tmp.writeText(privateKey.trim() + "\n")
+                        val kp = com.jcraft.jsch.KeyPair.load(jsch, tmp.absolutePath)
+                        val blob = kp.getPublicKeyBlob()
+                            ?: throw IllegalStateException(S.derivePubFailed)
+                        val bb = java.nio.ByteBuffer.wrap(blob)
+                        val len = bb.int
+                        val algo = ByteArray(len).also { bb.get(it) }.toString(Charsets.US_ASCII)
+                        val b64 = java.util.Base64.getEncoder().encodeToString(blob)
+                        val pub = "$algo $b64 ${name.trim()}"
+                        container.auth.saveSshKey(name.trim(), privateKey, pub)
+                        tmp.delete()
+                    }.onSuccess {
+                        sshKeys = container.auth.sshKeys()
+                        sshImportDialog = false
+                    }
+                }
             },
-            dismissButton = { TextButton(onClick = { sshImportDialog = false }) { Text(S.cancel) } }
+            dismissLabel = S.cancel
         )
     }
 
     // ── 公钥展示对话框 ──
     sshShowPub?.let { pub ->
-        AlertDialog(
-            onDismissRequest = { sshShowPub = null },
-            title = { Text(S.pubKeyTitle, style = MaterialTheme.typography.subtitle1) },
-            text = {
+        CoveAlertDialog(
+            onDismiss = { sshShowPub = null },
+            title = S.pubKeyTitle,
+            content = {
                 Text(
                     pub,
                     style = MaterialTheme.typography.caption.copy(fontFamily = MonoFont),
@@ -247,12 +242,9 @@ fun SshScreen(
                         .clickable { clipboard.setText(AnnotatedString(pub)) }
                 )
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    clipboard.setText(AnnotatedString(pub))
-                }) { Text(S.copy) }
-            },
-            dismissButton = { TextButton(onClick = { sshShowPub = null }) { Text(S.close) } }
+            confirmLabel = S.copy,
+            onConfirm = { clipboard.setText(AnnotatedString(pub)) },
+            dismissLabel = S.close
         )
     }
 }

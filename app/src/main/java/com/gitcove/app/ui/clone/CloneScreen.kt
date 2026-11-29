@@ -287,7 +287,12 @@ fun CloneScreen(
 
             if (vm.busy) {
                 Spacer(Modifier.height(14.dp))
-                CoveProgressBar(modifier = Modifier.padding(horizontal = 12.dp))
+                // M3 Expressive 波浪进度：文本带百分比时确定态，准备/校验阶段为不确定态
+                val pct = Regex("(\\d+)%").find(vm.progress)?.groupValues?.get(1)?.toInt()
+                CoveProgressBar(
+                    progress = pct?.let { it / 100f },
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     vm.progress,

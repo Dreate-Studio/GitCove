@@ -34,6 +34,18 @@ class AppContainer(context: Context) {
     val gitCore = GitCore(auth, opLog)
     val githubApi = GitHubApi(auth)
 
+    /**
+     * 正在执行 Git 操作（推送 / 拉取 / 获取 / 提交等）的仓库 id 集合。
+     * 主页据此在对应仓库的图标位置显示圆波浪进度条；RepoViewModel / RepoListViewModel /
+     * SyncWorker 在操作起止时维护。Compose state：所有界面直接订阅同一实例。
+     */
+    val busyRepoIds = mutableStateOf(emptySet<Long>())
+
+    /** 标记 / 清除仓库忙碌（set: true 加入，false 移除） */
+    fun setRepoBusy(repoId: Long, busy: Boolean) {
+        busyRepoIds.value = if (busy) busyRepoIds.value + repoId else busyRepoIds.value - repoId
+    }
+
     /** AI 生成提交信息（功能 4.6）：加密配置 + OpenAI 兼容客户端 */
     val aiConfig = AiConfigStore(appContext)
     val aiChat = AiChatClient(aiConfig)

@@ -18,8 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
-import androidx.compose.material.FloatingActionButton
-import androidx.compose.material.FloatingActionButtonDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
 import androidx.compose.material.MaterialTheme
@@ -205,9 +204,8 @@ fun RepoScreen(
                 Box {
                     FloatingActionButton(
                         onClick = { showPanel = true },
-                        backgroundColor = c.secondary,
-                        contentColor = c.onSecondary,
-                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp, pressedElevation = 10.dp),
+                        containerColor = c.secondaryContainer,
+                        contentColor = c.onSecondaryContainer,
                         modifier = Modifier.size(52.dp)
                     ) {
                         Icon(Icons.Filled.Fingerprint, contentDescription = S.statusPanelDesc, modifier = Modifier.size(22.dp))
@@ -228,7 +226,11 @@ fun RepoScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (vm.busy) {
-                CoveProgressBar(progress = if (vm.progress.isBlank()) 0.3f else 0.7f)
+                // 波浪进度：进度文本带百分比时确定态（推送/获取/克隆类），否则不确定态
+                CoveProgressBar(
+                    progress = Regex("(\\d+)%").find(vm.progress)?.groupValues?.get(1)
+                        ?.let { it.toInt() / 100f }
+                )
             }
             // 非 Git 仓库只保留「文件」Tab（其余功能无意义，MD2 下不做灰色禁用态堆叠）
             val tabs = if (vm.isGitRepo) {

@@ -43,6 +43,7 @@ import com.gitcove.app.data.store.GitIdentity
 import com.gitcove.app.di.AppContainer
 import com.gitcove.app.i18n.LocalStrings
 import com.gitcove.app.ui.components.Avatar
+import com.gitcove.app.ui.components.CoveAlertDialog
 import com.gitcove.app.ui.components.CoveBackButton
 import com.gitcove.app.ui.components.CoveDivider
 import com.gitcove.app.ui.components.CoveSectionTitle
@@ -134,15 +135,10 @@ fun GitIdentityScreen(
         var label by remember { mutableStateOf(editing?.label.orEmpty()) }
         var name by remember { mutableStateOf(editing?.name.orEmpty()) }
         var email by remember { mutableStateOf(editing?.email.orEmpty()) }
-        AlertDialog(
-            onDismissRequest = { showDialog = false },
-            title = {
-                Text(
-                    if (editing == null) S.addIdentity else S.editIdentity,
-                    style = MaterialTheme.typography.subtitle1
-                )
-            },
-            text = {
+        CoveAlertDialog(
+            onDismiss = { showDialog = false },
+            title = if (editing == null) S.addIdentity else S.editIdentity,
+            content = {
                 Column {
                     CoveTextField(
                         value = label,
@@ -167,41 +163,38 @@ fun GitIdentityScreen(
                     )
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val current = editing
-                        val item = GitIdentity(
-                            id = current?.id ?: System.currentTimeMillis(),
-                            label = label.trim(),
-                            name = name.trim(),
-                            email = email.trim()
-                        )
-                        container.auth.saveIdentity(item)
-                        refresh()
-                        showDialog = false
-                    },
-                    enabled = name.isNotBlank() && email.isNotBlank()
-                ) { Text(S.save) }
+            confirmLabel = S.save,
+            confirmEnabled = name.isNotBlank() && email.isNotBlank(),
+            onConfirm = {
+                val current = editing
+                val item = GitIdentity(
+                    id = current?.id ?: System.currentTimeMillis(),
+                    label = label.trim(),
+                    name = name.trim(),
+                    email = email.trim()
+                )
+                container.auth.saveIdentity(item)
+                refresh()
+                showDialog = false
             },
-            dismissButton = { TextButton(onClick = { showDialog = false }) { Text(S.cancel) } }
+            dismissLabel = S.cancel
         )
     }
 
     // ── 删除确认 ──
     deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text(S.delete, style = MaterialTheme.typography.subtitle1) },
-            text = { Text("${target.displayName} <${target.email}>") },
-            confirmButton = {
-                TextButton(onClick = {
-                    container.auth.deleteIdentity(target.id)
-                    refresh()
-                    deleteTarget = null
-                }) { Text(S.delete, color = c.error) }
+        CoveAlertDialog(
+            onDismiss = { deleteTarget = null },
+            title = S.delete,
+            content = { Text("${target.displayName} <${target.email}>") },
+            confirmLabel = S.delete,
+            danger = true,
+            onConfirm = {
+                container.auth.deleteIdentity(target.id)
+                refresh()
+                deleteTarget = null
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(S.cancel) } }
+            dismissLabel = S.cancel
         )
     }
 }

@@ -76,7 +76,7 @@ fun StatusLetterBadge(status: Status, modifier: Modifier = Modifier) {
     }
 }
 
-/** 通用确认对话框（M3：28dp 圆角、tonal 底、无投影） */
+/** 通用确认对话框（M3：28dp 圆角、tonal 底、无投影——统一走 CoveAlertDialog） */
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -86,29 +86,14 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val S = LocalStrings.current
-    val c = CoveTheme.colors
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        backgroundColor = c.surfaceVariant,
-        contentColor = c.onSurface,
-        title = { Text(title, style = MaterialTheme.typography.subtitle1) },
-        text = { Text(text, style = MaterialTheme.typography.body2) },
-        confirmButton = {
-            TextButton(onClick = { onConfirm() }) {
-                Text(
-                    confirmLabel,
-                    style = MaterialTheme.typography.button,
-                    color = if (danger) c.error else c.primary
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(S.cancel, style = MaterialTheme.typography.button, color = c.onSurfaceVariant)
-            }
-        }
+    CoveAlertDialog(
+        onDismiss = onDismiss,
+        title = title,
+        content = { Text(text, style = MaterialTheme.typography.body2) },
+        confirmLabel = confirmLabel,
+        danger = danger,
+        onConfirm = onConfirm,
+        dismissLabel = LocalStrings.current.cancel
     )
 }
 

@@ -67,4 +67,57 @@ class RepoListViewModel(private val c: AppContainer) : ViewModel() {
             refresh()
         }
     }
+
+    // ── 主页长按菜单：常用同步操作（推送 / 拉取 / 获取） ──
+
+    /**
+     * 主页发起的同步操作不经过仓库页的 RepoViewModel（不同作用域），但忙碌标记走
+     * 同一个 AppContainer.busyRepoIds——操作期间主页仓库图标位置显示圆波浪进度，
+     * 从仓库页发起的推送/拉取/获取在主页同样可见。完成后刷新列表更新 ↑↓ 徽标。
+     */
+    fun pushRepo(repo: Repository, onDone: (String) -> Unit) {
+        if (repo.remoteUrl.isNullOrBlank()) { onDone(c.strings.noRemoteForSync); return }
+        runRepoOp(repo, onDone) { dir ->
+            c.gitCore.push(dir) { }.getOrThrow()
+            c.repoStore.updateLastSync(repo.id, System.currentTimeMillis())
+            c.strings.pushDone
+        }
+    }
+
+    fun pullRepo(repo: Repository, onDone: (String) -> Unit) {
+        if (repo.remoteUrl.isNullOrBlank()) { onDone(c.strings.noRemoteForSync); return }
+        runRepoOp(repo, onDone) { dir ->
+            c.gitCore.pull(dir).getOrThrow()
+            c.repoStore.updateLastSync(repo.id, System.currentTimeMillis())
+            c.strings.pullDone
+        }
+    }
+
+    fun fetchRepo(repo: Repository, onDone: (String) -> Unit) {
+        if (repo.remoteUrl.isNullOrBlank()) { onDone(c.strings.noRemoteForSync); return }
+        runRepoOp(repo, onDone) { dir ->
+            c.gitCore.fetch(dir) { }.getOrThrow()
+            c.strings.fetchDone
+        }
+    }
+
+    /** 统一执行器：防重复触发 → 全局忙碌标记 → IO 执行 → 结果回调 → 刷新 */
+    private fun runRepoOp(
+        repo: Repository,
+        onDone: (String) -> Unit,
+        op: suspend (File) -> String
+    ) {
+        if (repo.id in c.busyRepoIds.value) return  // 该仓库已有操作在跑
+        c.setRepoBusy(repo.id, true)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                onDone(op(File(repo.path)))
+            } catch (e: Throwable) {
+                onDone(e.message ?: c.strings.opFailedNamed(e.javaClass.simpleName))
+            } finally {
+                c.setRepoBusy(repo.id, false)
+                refresh()
+            }
+        }
+    }
 }

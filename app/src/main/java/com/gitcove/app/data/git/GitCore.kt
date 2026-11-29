@@ -102,24 +102,34 @@ class GitCore(private val auth: AuthStore, private val log: OpLog) {
         private var lastPct = -1
 
         override fun start(totalTasks: Int) {}
+        // 不预发「0%」：快克隆会在整个任务期内一直卡在 0% 的假象；
+        // 只有 update 真正报数后百分比才出现，总量未知时只显示任务名
         override fun beginTask(taskTitle: String, totalWork: Int) {
             title = taskTitle
             total = totalWork
             lastPct = -1
-            cb(if (totalWork <= 0) title else "$title 0%")
+            if (totalWork <= 0) cb(title)
         }
 
         override fun update(done: Int) {
             if (total > 0) {
                 val pct = done * 100 / total
-                if (pct != lastPct && pct % 5 == 0) {
+                // 首次必报、跨过 5% 台阶报、到 100% 必报；跳变（如 0→47）直接报新值，
+                // 绝不因「非 5 的倍数」而把进度卡在上一个台阶
+                if (pct != lastPct && (lastPct < 0 || pct - lastPct >= 5 || pct >= 100)) {
                     lastPct = pct
                     cb("$title $pct%")
                 }
             }
         }
 
-        override fun endTask() {}
+        override fun endTask() {
+            // 任务收尾补报 100%，避免停在最后一次台阶值（如 95%）
+            if (total > 0 && lastPct in 0..99) {
+                lastPct = 100
+                cb("$title 100%")
+            }
+        }
         override fun isCancelled(): Boolean = false
         // 注：showDuration(enabled) 为 JGit 6.x 新增接口方法，5.13 无此方法，不能覆写
     }

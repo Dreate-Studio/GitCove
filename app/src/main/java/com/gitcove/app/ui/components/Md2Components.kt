@@ -46,8 +46,8 @@ import androidx.compose.material.Tab
 import androidx.compose.material.TabRow
 import androidx.compose.material.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material.Text
-import androidx.compose.material.TextField
-import androidx.compose.material.TextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -259,11 +259,13 @@ fun CoveTabRow(
         backgroundColor = c.appBar,
         contentColor = c.onAppBar,
         indicator = { positions ->
+            // M3 药丸指示条：全宽内缩 + 全圆角（MD2 是通栏 2dp 直条）
             Box(
                 Modifier
                     .tabIndicatorOffset(positions[selectedIndex])
-                    .height(2.dp)
-                    .background(indicator)
+                    .padding(horizontal = 16.dp)
+                    .height(3.dp)
+                    .background(indicator, RoundedCornerShape(50))
             )
         },
         divider = {}
@@ -402,17 +404,25 @@ fun CoveTextField(
             singleLine = singleLine,
             minLines = minLines,
             shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp),
-            colors = TextFieldDefaults.textFieldColors(
-                backgroundColor = c.surfaceVariant,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = c.surfaceVariant,
+                unfocusedContainerColor = c.surfaceVariant,
+                disabledContainerColor = c.surfaceVariant,
+                errorContainerColor = c.surfaceVariant,
+                focusedTextColor = c.onSurface,
+                unfocusedTextColor = c.onSurface,
+                disabledTextColor = c.onSurface.copy(alpha = 0.38f),
+                cursorColor = c.primary,
+                errorCursorColor = c.error,
                 focusedIndicatorColor = c.primary,
                 unfocusedIndicatorColor = c.outline,
+                disabledIndicatorColor = Color.Transparent,
                 errorIndicatorColor = c.error,
-                cursorColor = c.primary,
-                textColor = c.onSurface,
                 focusedLabelColor = c.primary,
                 unfocusedLabelColor = c.onSurfaceVariant,
                 errorLabelColor = c.error,
-                placeholderColor = c.onSurfaceVariant
+                focusedPlaceholderColor = c.onSurfaceVariant,
+                unfocusedPlaceholderColor = c.onSurfaceVariant
             )
         )
         if (supporting != null) {
@@ -482,24 +492,10 @@ fun CoveOutlinedButton(
     }
 }
 
-/** MD2 进度条（不确定态 / 确定态） */
+/** 进度条（M3 Expressive 波浪形）：不确定态 / 确定态；实现见 WavyProgress.kt */
 @Composable
 fun CoveProgressBar(modifier: Modifier = Modifier, progress: Float? = null) {
-    val c = CoveTheme.colors
-    if (progress == null) {
-        androidx.compose.material.LinearProgressIndicator(
-            modifier = modifier.fillMaxWidth().height(2.dp),
-            color = c.primary,
-            backgroundColor = c.surfaceVariant
-        )
-    } else {
-        androidx.compose.material.LinearProgressIndicator(
-            progress = progress,
-            modifier = modifier.fillMaxWidth().height(2.dp),
-            color = c.primary,
-            backgroundColor = c.surfaceVariant
-        )
-    }
+    CoveWavyLinearProgress(progress = progress, modifier = modifier)
 }
 
 /** MD2 底部抽屉（Dialog 实现，避免依赖 M3 ModalBottomSheet；点击抽屉上方空白区域关闭） */

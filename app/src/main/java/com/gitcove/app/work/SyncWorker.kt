@@ -27,14 +27,20 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             val remote = repo.remoteUrl ?: continue
             val dir = File(repo.path)
             if (!dir.exists()) continue
-            runCatching { c.gitCore.fetch(dir) }
-                .onFailure { c.opLog.append("auto-sync", "${repo.name} fetch: ${it.message}") }
-            runCatching { c.gitCore.pull(dir) }
-                .onSuccess {
-                    c.repoStore.updateLastSync(repo.id, System.currentTimeMillis())
-                    synced++
-                }
-                .onFailure { c.opLog.append("auto-sync", "${repo.name} pull: ${it.message}") }
+            // 自动同步也进全局忙碌标记：主页仓库图标处显示圆波浪进度
+            c.setRepoBusy(repo.id, true)
+            try {
+                runCatching { c.gitCore.fetch(dir) }
+                    .onFailure { c.opLog.append("auto-sync", "${repo.name} fetch: ${it.message}") }
+                runCatching { c.gitCore.pull(dir) }
+                    .onSuccess {
+                        c.repoStore.updateLastSync(repo.id, System.currentTimeMillis())
+                        synced++
+                    }
+                    .onFailure { c.opLog.append("auto-sync", "${repo.name} pull: ${it.message}") }
+            } finally {
+                c.setRepoBusy(repo.id, false)
+            }
         }
         c.opLog.append("auto-sync", "自动同步完成，成功 $synced 个仓库")
         return Result.success()

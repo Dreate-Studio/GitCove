@@ -38,20 +38,27 @@ fun GitCoveTheme(
         ThemeMode.LIGHT -> false
     }
     val context = LocalContext.current
-    val palette = remember(dark, accent, shapeStyle, dynamicColor, context) {
+    val (scheme, palette) = remember(dark, accent, shapeStyle, dynamicColor, context) {
         val fallback = coveColorScheme(dark, accent)
         val scheme = if (dynamicColor) coveDynamicScheme(context, dark, fallback) else fallback
-        paletteFromScheme(scheme, dark)
+        scheme to paletteFromScheme(scheme, dark)
     }
 
     CompositionLocalProvider(LocalCovePalette provides palette) {
         SystemBars(palette)
-        MaterialTheme(
-            colors = palette.toMaterialColors(),
-            typography = Md2Typography,
-            shapes = coveShapes(shapeStyle),
-            content = content
-        )
+        // M3 色彩上下文：material3 组件（FAB / TextField / Checkbox / Switch / …）
+        // 从这里取色，与 CovePalette 同源（动态取色 / 静态播种同一份 scheme）。
+        // M2 MaterialTheme 继续承载排版标尺与既有组件，两层嵌套互不干扰。
+        androidx.compose.material3.MaterialTheme(
+            colorScheme = scheme
+        ) {
+            MaterialTheme(
+                colors = palette.toMaterialColors(),
+                typography = Md2Typography,
+                shapes = coveShapes(shapeStyle),
+                content = content
+            )
+        }
     }
 }
 

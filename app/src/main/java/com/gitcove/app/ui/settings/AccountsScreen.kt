@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.AlertDialog
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
 import androidx.compose.material.MaterialTheme
@@ -30,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.gitcove.app.di.AppContainer
 import com.gitcove.app.i18n.LocalStrings
+import com.gitcove.app.ui.components.CoveAlertDialog
 import com.gitcove.app.ui.components.CoveBackButton
 import com.gitcove.app.ui.components.CoveChip
 import com.gitcove.app.ui.components.CoveDivider
@@ -127,10 +127,10 @@ fun AccountsScreen(
         var host by remember { mutableStateOf("github.com") }
         var username by remember { mutableStateOf("") }
         var token by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { tokenDialog = false },
-            title = { Text(S.addTokenTitle, style = MaterialTheme.typography.subtitle1) },
-            text = {
+        CoveAlertDialog(
+            onDismiss = { tokenDialog = false },
+            title = S.addTokenTitle,
+            content = {
                 Column {
                     Text(S.hostLabel, style = MaterialTheme.typography.caption)
                     Row {
@@ -166,17 +166,14 @@ fun AccountsScreen(
                     )
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        container.auth.setToken(host.trim(), username.trim(), token.trim())
-                        tokens = container.auth.tokens()
-                        tokenDialog = false
-                    },
-                    enabled = host.isNotBlank() && token.isNotBlank()
-                ) { Text(S.save) }
+            confirmLabel = S.save,
+            confirmEnabled = host.isNotBlank() && token.isNotBlank(),
+            onConfirm = {
+                container.auth.setToken(host.trim(), username.trim(), token.trim())
+                tokens = container.auth.tokens()
+                tokenDialog = false
             },
-            dismissButton = { TextButton(onClick = { tokenDialog = false }) { Text(S.cancel) } }
+            dismissLabel = S.cancel
         )
     }
 

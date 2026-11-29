@@ -609,6 +609,8 @@ class RepoViewModel(private val c: AppContainer, val repoId: Long) : ViewModel()
         // 否则快速操作（提交、暂存）里“按下后毫无反应”的空窗就是这段调度延迟
         busy = true
         progress = ""
+        // 全局忙碌标记：主页在仓库图标处显示圆波浪进度（跨界面可见，含返回主页后）
+        c.setRepoBusy(repoId, true)
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 op()
@@ -621,6 +623,7 @@ class RepoViewModel(private val c: AppContainer, val repoId: Long) : ViewModel()
             } finally {
                 busy = false
                 progress = ""
+                c.setRepoBusy(repoId, false)
                 when (refresh) {
                     Refresh.NONE -> {}
                     // 全量刷新（历史+分支+标签+双差异+提交历史）在大仓库上是秒级 IO 风暴，

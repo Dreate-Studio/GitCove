@@ -25,8 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.CircularProgressIndicator
-import androidx.compose.material.FloatingActionButton
-import androidx.compose.material.FloatingActionButtonDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Slider
@@ -537,9 +536,8 @@ fun AudioPane(file: File, modifier: Modifier = Modifier) {
                     prepared -> { mp.start(); playing = true }
                 }
             },
-            backgroundColor = c.primary,
+            containerColor = c.primary,
             contentColor = c.onPrimary,
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp),
             modifier = Modifier.size(64.dp)
         ) {
             Icon(
