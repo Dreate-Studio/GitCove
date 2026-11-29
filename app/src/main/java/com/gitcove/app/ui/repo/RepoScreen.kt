@@ -60,8 +60,8 @@ import com.gitcove.app.ui.components.CoveBottomSheet
 import com.gitcove.app.ui.components.CoveButton
 import com.gitcove.app.ui.components.CoveDivider
 import com.gitcove.app.ui.components.CoveOutlinedButton
-import com.gitcove.app.ui.components.CoveProgressBar
 import com.gitcove.app.ui.components.CoveTabRow
+import com.gitcove.app.ui.components.CoveThinProgressBar
 import com.gitcove.app.ui.components.CoveTopAppBar
 import com.gitcove.app.ui.nav.Routes
 import com.gitcove.app.ui.repo.tabs.BranchTab
@@ -190,6 +190,9 @@ fun RepoScreen(
                                 onClick = { overflowMenu = false; forcePushConfirm = true },
                                 enabled = vm.isGitRepo
                             ) { Text(S.forcePushMenu, style = MaterialTheme.typography.body2) }
+                            DropdownMenuItem(onClick = { overflowMenu = false; nav.navigate(Routes.repoSettings(repoId)) }) {
+                                Text(S.repoSettingsTitle, style = MaterialTheme.typography.body2)
+                            }
                             DropdownMenuItem(onClick = { overflowMenu = false; nav.navigate(Routes.SETTINGS) }) {
                                 Text(S.openSettings, style = MaterialTheme.typography.body2)
                             }
@@ -226,11 +229,8 @@ fun RepoScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (vm.busy) {
-                // 波浪进度：进度文本带百分比时确定态（推送/获取/克隆类），否则不确定态
-                CoveProgressBar(
-                    progress = Regex("(\\d+)%").find(vm.progress)?.groupValues?.get(1)
-                        ?.let { it.toInt() / 100f }
-                )
+                // 通用忙碌指示：细线进度条（波浪形只留给克隆等真进度场景）
+                CoveThinProgressBar()
             }
             // 非 Git 仓库只保留「文件」Tab（其余功能无意义，MD2 下不做灰色禁用态堆叠）
             val tabs = if (vm.isGitRepo) {

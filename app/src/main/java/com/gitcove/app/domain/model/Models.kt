@@ -21,6 +21,15 @@ data class Repository(
     val isGitRepo: Boolean = true
 )
 
+/** 仓库远程信息（仓库设置页远程管理用，读自 .git/config） */
+data class RemoteInfo(
+    val name: String,
+    val url: String
+) {
+    /** origin 是 Git 惯例默认远程（同步类操作的默认目标） */
+    val isDefault: Boolean get() = name == "origin"
+}
+
 /** 提交上的引用徽章（分支名 / 标签 / HEAD 指示） */
 data class CommitRef(
     val name: String,

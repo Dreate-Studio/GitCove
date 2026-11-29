@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gitcove.app.di.AppContainer
 import com.gitcove.app.domain.model.Repository
+import com.gitcove.app.work.AutoCommitWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
@@ -23,7 +24,11 @@ class RepoListViewModel(private val c: AppContainer) : ViewModel() {
         val ahead: Int = 0,
         val behind: Int = 0,
         val broken: Boolean = false,
-        val notGit: Boolean = false
+        val notGit: Boolean = false,
+        /** 每仓库设置的图标键（仓库设置页可改，见 RepoIcons） */
+        val iconKey: String = "account_tree",
+        /** 图标颜色 ARGB；0 = 跟随主题 primary */
+        val iconColor: Int = 0
     )
 
     var items by mutableStateOf<List<Item>>(emptyList())
@@ -38,9 +43,10 @@ class RepoListViewModel(private val c: AppContainer) : ViewModel() {
             loading = true
             val repos = c.repoStore.list()
             items = repos.map { repo ->
+                val st0 = c.repoSettings.get(repo.id)
                 val dir = File(repo.path)
-                if (!dir.exists()) Item(repo, broken = true)
-                else if (!c.gitCore.isValidRepo(dir)) Item(repo, notGit = true)
+                if (!dir.exists()) Item(repo, iconKey = st0.iconKey, iconColor = st0.iconColor, broken = true)
+                else if (!c.gitCore.isValidRepo(dir)) Item(repo, iconKey = st0.iconKey, iconColor = st0.iconColor, notGit = true)
                 else {
                     val st = c.gitCore.status(dir).getOrNull()
                     Item(
@@ -49,7 +55,9 @@ class RepoListViewModel(private val c: AppContainer) : ViewModel() {
                         conflicts = st?.conflicts?.size ?: 0,
                         ahead = st?.ahead ?: 0,
                         behind = st?.behind ?: 0,
-                        broken = st == null
+                        broken = st == null,
+                        iconKey = st0.iconKey,
+                        iconColor = st0.iconColor
                     )
                 }
             }
@@ -57,11 +65,13 @@ class RepoListViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** 功能 6：删除仓库（可选删除文件） */
+    /** 功能 6：删除仓库（可选删除文件）；顺带清理每仓库设置与自动提交任务 */
     fun delete(repo: Repository, deleteFiles: Boolean, onDone: (String) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             if (deleteFiles) File(repo.path).deleteRecursively()
             c.repoStore.remove(repo.id)
+            c.repoSettings.remove(repo.id)
+            AutoCommitWorker.cancel(c.appContext, repo.id)
             c.opLog.append("repo", "Delete: ${repo.name}")
             onDone(c.strings.deleted(repo.name))
             refresh()
@@ -72,32 +82,36 @@ class RepoListViewModel(private val c: AppContainer) : ViewModel() {
 
     /**
      * 主页发起的同步操作不经过仓库页的 RepoViewModel（不同作用域），但忙碌标记走
-     * 同一个 AppContainer.busyRepoIds——操作期间主页仓库图标位置显示圆波浪进度，
-     * 从仓库页发起的推送/拉取/获取在主页同样可见。完成后刷新列表更新 ↑↓ 徽标。
+     * 同一个 AppContainer.busyRepoIds——操作期间主页仓库图标外圈显示环形进度，
+     * 从仓库页发起的推送/拉取/获取在主页同样可见。[remote] 指定远程名
+     * （长按菜单项弹出远程选择），null = 默认 origin。完成后刷新列表更新 ↑↓ 徽标。
      */
-    fun pushRepo(repo: Repository, onDone: (String) -> Unit) {
+    fun pushRepo(repo: Repository, remote: String? = null, onDone: (String) -> Unit) {
         if (repo.remoteUrl.isNullOrBlank()) { onDone(c.strings.noRemoteForSync); return }
         runRepoOp(repo, onDone) { dir ->
-            c.gitCore.push(dir) { }.getOrThrow()
+            val r = remote ?: "origin"
+            c.gitCore.push(dir, false, r) { }.getOrThrow()
             c.repoStore.updateLastSync(repo.id, System.currentTimeMillis())
-            c.strings.pushDone
+            remote?.let { c.strings.pushedTo(it) } ?: c.strings.pushDone
         }
     }
 
-    fun pullRepo(repo: Repository, onDone: (String) -> Unit) {
+    fun pullRepo(repo: Repository, remote: String? = null, onDone: (String) -> Unit) {
         if (repo.remoteUrl.isNullOrBlank()) { onDone(c.strings.noRemoteForSync); return }
         runRepoOp(repo, onDone) { dir ->
-            c.gitCore.pull(dir).getOrThrow()
+            val r = remote ?: "origin"
+            c.gitCore.pull(dir, r).getOrThrow()
             c.repoStore.updateLastSync(repo.id, System.currentTimeMillis())
-            c.strings.pullDone
+            remote?.let { c.strings.pulledFrom(it) } ?: c.strings.pullDone
         }
     }
 
-    fun fetchRepo(repo: Repository, onDone: (String) -> Unit) {
+    fun fetchRepo(repo: Repository, remote: String? = null, onDone: (String) -> Unit) {
         if (repo.remoteUrl.isNullOrBlank()) { onDone(c.strings.noRemoteForSync); return }
         runRepoOp(repo, onDone) { dir ->
-            c.gitCore.fetch(dir) { }.getOrThrow()
-            c.strings.fetchDone
+            val r = remote ?: "origin"
+            c.gitCore.fetch(dir, r) { }.getOrThrow()
+            remote?.let { c.strings.fetchedFrom(it) } ?: c.strings.fetchDone
         }
     }
 

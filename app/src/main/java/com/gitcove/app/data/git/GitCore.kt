@@ -5,6 +5,7 @@ import com.gitcove.app.data.log.OpLog
 import com.gitcove.app.data.store.AuthStore
 import com.gitcove.app.domain.model.Branch
 import com.gitcove.app.domain.model.Commit
+import com.gitcove.app.domain.model.RemoteInfo
 import com.gitcove.app.domain.model.CommitRef
 import com.gitcove.app.domain.model.CommitStat
 import com.gitcove.app.domain.model.ConflictAction
@@ -328,6 +329,29 @@ class GitCore(private val auth: AuthStore, private val log: OpLog) {
         val rc = cmd.call()
         log.append("commit", rc.shortMessage)
         rc.name()
+    }
+
+    /**
+     * 自动提交（仓库设置）：暂存全部改动（新增/修改/删除）后提交到当前分支。
+     * 无改动返回 null（调用方不打扰用户）；提交身份走仓库配置的默认身份。
+     */
+    fun commitAll(repoDir: File, message: String): Result<String?> = try {
+        gitFor(repoDir).use { git ->
+            // add 两次：不带 update 暂存新增+修改，带 update 暂存已跟踪文件的删除
+            git.add().addFilepattern(".").call()
+            git.add().addFilepattern(".").setUpdate(true).call()
+            val st = git.status().call()
+            if (!st.hasUncommittedChanges() && st.untracked.isEmpty()) {
+                Result.success(null)
+            } else {
+                val rc = git.commit().setMessage(message.trim()).call()
+                log.append("auto-commit", rc.shortMessage)
+                Result.success(rc.name())
+            }
+        }
+    } catch (e: Throwable) {
+        log.append("auto-commit", "失败: ${e.message ?: e.javaClass.simpleName}")
+        Result.failure(e)
     }
 
     /** 身份解析：按 id 精确取，取不到回退默认身份（含首条兜底） */
@@ -803,36 +827,40 @@ class GitCore(private val auth: AuthStore, private val log: OpLog) {
         }
     }.getOrNull()
 
-    /** 功能 15/18：Fetch */
-    fun fetch(repoDir: File, onProgress: (String) -> Unit = {}): Result<Unit> = try {
+    /** 功能 15/18：Fetch（[remote] 指定远程名，默认 origin——主页长按菜单可选远程执行） */
+    fun fetch(repoDir: File, remote: String = "origin", onProgress: (String) -> Unit = {}): Result<Unit> = try {
         gitFor(repoDir).use { git ->
-            val url = git.repository.config.getString("remote", "origin", "url")
+            val url = git.repository.config.getString("remote", remote, "url")
                 // 与 pull/push 一致明确报错：静默返回会提示「完成」，用户误以为拉取成功
-                ?: throw IllegalStateException("未配置远端 origin")
-            val cmd = git.fetch().setProgressMonitor(monitor(onProgress))
+                ?: throw IllegalStateException("未配置远端 $remote")
+            val cmd = git.fetch().setRemote(remote).setProgressMonitor(monitor(onProgress))
             creds(url)?.let { cmd.setCredentialsProvider(it) }
             cmd.call()
         }
-        log.append("sync", "fetch 完成: ${repoDir.name}")
+        log.append("sync", "fetch($remote) 完成: ${repoDir.name}")
         Result.success(Unit)
     } catch (e: Throwable) {
         log.append("sync", "fetch 失败: ${e.message ?: e.javaClass.simpleName}")
         Result.failure(e)
     }
 
-    /** 功能 17/22：Pull（冲突时抛 GitConflictException） */
-    fun pull(repoDir: File): Result<Int> = try {
+    /** 功能 17/22：Pull（冲突时抛 GitConflictException；[remote] 指定远程与分支） */
+    fun pull(repoDir: File, remote: String = "origin"): Result<Int> = try {
         val pulled = gitFor(repoDir).use { git ->
-            val url = git.repository.config.getString("remote", "origin", "url")
-                ?: throw IllegalStateException("未配置远端 origin")
-            val cmd = git.pull()
+            val url = git.repository.config.getString("remote", remote, "url")
+                ?: throw IllegalStateException("未配置远端 $remote")
+            val branch = git.repository.branch
+            val cmd = git.pull().setRemote(remote)
+            // 指定非默认远程时同步指定分支名，避免 merge 去找 branch.<x>.merge 里
+            // 跟踪另一个远程的引用导致「Couldn't get remote head ref」
+            if (remote != "origin") cmd.setRemoteBranchName(branch)
             creds(url)?.let { cmd.setCredentialsProvider(it) }
             val result = cmd.call()
             val conflicts = result.mergeResult?.conflicts?.keys?.toList()
             if (!conflicts.isNullOrEmpty()) throw GitConflictException(conflicts)
             result.fetchResult?.trackingRefUpdates?.size ?: 0
         }
-        log.append("sync", "pull 完成: ${repoDir.name}")
+        log.append("sync", "pull($remote) 完成: ${repoDir.name}")
         Result.success(pulled)
     } catch (e: GitConflictException) {
         log.append("sync", "pull 冲突: ${e.files}")
@@ -842,15 +870,15 @@ class GitCore(private val auth: AuthStore, private val log: OpLog) {
         Result.failure(e)
     }
 
-    /** 功能 11/27：Push（自动补齐 upstream；force 支持强制推送） */
-    fun push(repoDir: File, force: Boolean = false, onProgress: (String) -> Unit = {}): Result<Unit> = try {
+    /** 功能 11/27：Push（自动补齐 upstream；force 支持强制推送；[remote] 可指定远程） */
+    fun push(repoDir: File, force: Boolean = false, remote: String = "origin", onProgress: (String) -> Unit = {}): Result<Unit> = try {
         gitFor(repoDir).use { git ->
             val repo = git.repository
-            val url = repo.config.getString("remote", "origin", "url")
-                ?: throw IllegalStateException("未配置远端 origin")
+            val url = repo.config.getString("remote", remote, "url")
+                ?: throw IllegalStateException("未配置远端 $remote")
             val branch = repo.branch
             val cmd = git.push()
-                .setRemote("origin")
+                .setRemote(remote)
                 .setProgressMonitor(monitor(onProgress))
                 .add("refs/heads/$branch:refs/heads/$branch")
             if (force) cmd.setForce(true)
@@ -862,12 +890,12 @@ class GitCore(private val auth: AuthStore, private val log: OpLog) {
             // 首次推送后补齐 upstream 追踪
             val cfg = repo.config
             if (cfg.getString("branch", branch, "merge") == null) {
-                cfg.setString("branch", branch, "remote", "origin")
+                cfg.setString("branch", branch, "remote", remote)
                 cfg.setString("branch", branch, "merge", "refs/heads/$branch")
                 cfg.save()
             }
         }
-        log.append("sync", "push 完成${if (force) "（强制）" else ""}: ${repoDir.name}")
+        log.append("sync", "push($remote) 完成${if (force) "（强制）" else ""}: ${repoDir.name}")
         Result.success(Unit)
     } catch (e: Throwable) {
         log.append("sync", "push 失败: ${e.message ?: e.javaClass.simpleName}")
@@ -879,9 +907,24 @@ class GitCore(private val auth: AuthStore, private val log: OpLog) {
         git.remoteAdd().setName(name).setUri(URIish(url.trim())).call()
     }
 
+    /** 修改远程 URL（仓库设置页；写 .git/config） */
+    fun setRemoteUrl(repoDir: File, name: String, url: String): Result<Unit> = withRepo(repoDir) { git ->
+        git.remoteSetUrl().setRemoteName(name).setRemoteUri(URIish(url.trim())).call()
+    }
+
     fun removeRemote(repoDir: File, name: String): Result<Unit> = withRepo(repoDir) { git ->
         git.remoteRemove().setRemoteName(name).call()
     }
+
+    /** 远程列表（名称 + URL，读 .git/config 的 remote 小节） */
+    fun listRemotes(repoDir: File): List<RemoteInfo> = runCatching {
+        gitFor(repoDir).use { git ->
+            val cfg = git.repository.config
+            cfg.getSubsections("remote").map { name ->
+                RemoteInfo(name, cfg.getString("remote", name, "url").orEmpty())
+            }
+        }
+    }.getOrDefault(emptyList())
 
     // ────────────────────────── D. 分支 ──────────────────────────
 

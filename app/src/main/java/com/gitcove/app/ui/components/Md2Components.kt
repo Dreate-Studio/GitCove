@@ -498,6 +498,29 @@ fun CoveProgressBar(modifier: Modifier = Modifier, progress: Float? = null) {
     CoveWavyLinearProgress(progress = progress, modifier = modifier)
 }
 
+/**
+ * 细线普通进度条（2dp）：刷新指示等空间紧凑的通用忙碌场景。
+ * 波浪形只留给有真实进度的场景（克隆 / 推送 / 获取），别处一律用细条。
+ */
+@Composable
+fun CoveThinProgressBar(modifier: Modifier = Modifier, progress: Float? = null) {
+    val c = CoveTheme.colors
+    if (progress == null) {
+        androidx.compose.material.LinearProgressIndicator(
+            modifier = modifier.fillMaxWidth().height(2.dp),
+            color = c.primary,
+            backgroundColor = c.surfaceVariant
+        )
+    } else {
+        androidx.compose.material.LinearProgressIndicator(
+            progress = progress,
+            modifier = modifier.fillMaxWidth().height(2.dp),
+            color = c.primary,
+            backgroundColor = c.surfaceVariant
+        )
+    }
+}
+
 /** MD2 底部抽屉（Dialog 实现，避免依赖 M3 ModalBottomSheet；点击抽屉上方空白区域关闭） */
 @Composable
 fun CoveBottomSheet(

@@ -9,6 +9,7 @@ import com.gitcove.app.data.log.OpLog
 import com.gitcove.app.data.remote.GitHubApi
 import com.gitcove.app.data.store.AiConfigStore
 import com.gitcove.app.data.store.AuthStore
+import com.gitcove.app.data.store.RepoSettingsStore
 import com.gitcove.app.data.store.RepoStore
 import com.gitcove.app.data.update.UpdateChecker
 import com.gitcove.app.i18n.AppLanguage
@@ -31,6 +32,8 @@ class AppContainer(context: Context) {
     // 用户可直接用文件管理器取走排查；令牌/SSH/AI 配置等敏感数据仍留内部私有目录
     val opLog = OpLog(AppDirs.logDir(appContext))
     val repoStore = RepoStore(appContext)
+    /** 每仓库独立设置（图标 / 自动提交等，与全局软件设置分开；见 RepoSettingsStore） */
+    val repoSettings = RepoSettingsStore(appContext)
     val gitCore = GitCore(auth, opLog)
     val githubApi = GitHubApi(auth)
 

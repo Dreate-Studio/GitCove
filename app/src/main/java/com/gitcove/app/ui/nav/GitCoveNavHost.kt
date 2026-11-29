@@ -15,6 +15,7 @@ import com.gitcove.app.ui.editor.EditorScreen
 import com.gitcove.app.ui.file.FileViewerScreen
 import com.gitcove.app.ui.graph.CommitGraphScreen
 import com.gitcove.app.ui.repo.RepoScreen
+import com.gitcove.app.ui.repo.RepoSettingsScreen
 import com.gitcove.app.ui.repos.RepoListScreen
 import com.gitcove.app.ui.resolve.ConflictResolverScreen
 import com.gitcove.app.ui.settings.AboutScreen
@@ -46,6 +47,7 @@ object Routes {
     const val SETTINGS_UPDATE = "settings/update"
     const val LOG = "log"
     const val REPO = "repo/{repoId}"
+    const val REPO_SETTINGS = "repoSettings/{repoId}"
     const val GRAPH = "graph/{repoId}"
     const val DIFF = "diff/{repoId}?path={path}&cached={cached}&rev={rev}"
     const val RESOLVE = "resolve/{repoId}?path={path}"
@@ -53,6 +55,9 @@ object Routes {
     const val FILE = "file/{repoId}?path={path}"
 
     fun repo(id: Long) = "repo/$id"
+
+    /** 仓库独立设置页（每仓库：名称/图标/自动提交/远程管理） */
+    fun repoSettings(id: Long) = "repoSettings/$id"
 
     /** 提交图谱独立页（历史树） */
     fun graph(id: Long) = "graph/$id"
@@ -139,6 +144,14 @@ fun GitCoveNavHost(container: AppContainer) {
         ) { entry ->
             val repoId = entry.arguments?.getLong("repoId") ?: return@composable
             RepoScreen(container = container, nav = nav, repoId = repoId)
+        }
+
+        composable(
+            Routes.REPO_SETTINGS,
+            arguments = listOf(navArgument("repoId") { type = NavType.LongType })
+        ) { entry ->
+            val repoId = entry.arguments?.getLong("repoId") ?: return@composable
+            RepoSettingsScreen(container = container, nav = nav, repoId = repoId)
         }
 
         composable(

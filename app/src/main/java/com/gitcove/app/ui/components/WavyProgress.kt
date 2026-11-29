@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -20,20 +19,17 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gitcove.app.ui.theme.CoveTheme
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * M3 Expressive 波浪形进度指示器（material3 1.3 尚未内置 WavyProgressIndicator，自绘）。
  *
- * - 线性 [CoveWavyLinearProgress]：圆头正弦波铺在弱化轨道上；确定态波幅沿推进方向
- *   渐强（越接近完成端波形越高，M3 Expressive 规范形态），不确定态为一段滑动 + 呼吸的波列；
- * - 圆形 [CoveWavyCircularProgress]：半径按正弦起伏的「果冻环」；确定态按进度扫弧并流动，
- *   不确定态整环旋转 + 幅度呼吸。
+ * 线性 [CoveWavyLinearProgress]：圆头正弦波铺在弱化轨道上；确定态波幅沿推进方向
+ * 渐强（越接近完成端波形越高，M3 Expressive 规范形态），不确定态为一段滑动 + 呼吸的波列。
+ * （圆形波浪环已在 v1.4.0 移除：忙碌指示改用 material3 官方环形进度围绕图标。）
  *
  * 波形逐点采样进 Path，端点圆头，笔画 3dp；进度色默认 primary，轨道 outline 弱化。
  */
@@ -120,75 +116,6 @@ private fun DrawScope.drawLinearWave(
         val y = mid + ampAt(x) * sin(TWO_PI * x / waveLen + phase)
         if (first) { path.moveTo(x, y); first = false } else path.lineTo(x, y)
         x += step
-    }
-    drawPath(path, color, style = Stroke(width = strokeW, cap = StrokeCap.Round))
-}
-
-/** 圆形波浪进度：[diameter] 外径；[progress] 传 null 为不确定态（旋转果冻环），否则 0..1 扫弧 */
-@Composable
-fun CoveWavyCircularProgress(
-    progress: Float?,
-    modifier: Modifier = Modifier,
-    diameter: Dp = 26.dp,
-    color: Color = CoveTheme.colors.primary,
-    trackColor: Color = CoveTheme.colors.outline.copy(alpha = 0.3f)
-) {
-    val transition = rememberInfiniteTransition(label = "wavyCircular")
-    val phase by transition.animateFloat(
-        0f, TWO_PI,
-        infiniteRepeatable(tween(1200, easing = LinearEasing)),
-        label = "phase"
-    )
-    val breath by transition.animateFloat(
-        0.45f, 1f,
-        infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "breath"
-    )
-    Canvas(modifier.size(diameter)) {
-        val strokeW = 3.dp.toPx()
-        val maxR = (this.size.minDimension - strokeW) / 2f - 3.dp.toPx()  // 留出波峰空间
-        drawCircle(trackColor, radius = maxR, style = Stroke(width = strokeW * 0.7f))
-        if (progress == null) {
-            // 不确定态：整环果冻旋转 + 呼吸
-            drawWavyArc(
-                startAngle = -90f + (phase / TWO_PI) * 360f, sweep = 360f,
-                maxR = maxR, strokeW = strokeW,
-                amp = maxR * 0.16f * breath, phase = phase, color = color
-            )
-        } else {
-            val p = progress.coerceIn(0f, 1f)
-            drawWavyArc(
-                startAngle = -90f, sweep = 360f * p,
-                maxR = maxR, strokeW = strokeW,
-                amp = maxR * 0.16f * (0.5f + 0.5f * breath), phase = phase, color = color
-            )
-        }
-    }
-}
-
-/** 果冻环弧段：r(θ) = maxR + amp·sin(waves·θrad + phase)，θrad 以弧度计，圆头 */
-private fun DrawScope.drawWavyArc(
-    startAngle: Float,
-    sweep: Float,
-    maxR: Float,
-    strokeW: Float,
-    amp: Float,
-    phase: Float,
-    color: Color
-) {
-    if (sweep <= 0.5f) return
-    val cx = size.width / 2f
-    val cy = size.height / 2f
-    val waves = 7f  // 整环波峰数
-    val steps = ((sweep / 360f) * 120f).toInt().coerceIn(12, 120)
-    val path = Path()
-    for (i in 0..steps) {
-        val deg = startAngle + sweep * i / steps
-        val rad = deg * (PI.toFloat() / 180f)
-        val r = maxR + amp * sin(waves * rad + phase)
-        val x = cx + r * cos(rad)
-        val y = cy + r * sin(rad)
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
     drawPath(path, color, style = Stroke(width = strokeW, cap = StrokeCap.Round))
 }

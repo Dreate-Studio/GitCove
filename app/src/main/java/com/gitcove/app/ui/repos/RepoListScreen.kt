@@ -3,6 +3,7 @@ package com.gitcove.app.ui.repos
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,8 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
 import androidx.compose.material.MaterialTheme
@@ -34,8 +33,12 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,32 +49,42 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gitcove.app.di.AppContainer
+import com.gitcove.app.domain.model.RemoteInfo
+import com.gitcove.app.domain.model.Repository
 import com.gitcove.app.i18n.LocalStrings
 import com.gitcove.app.ui.components.CoveAlertDialog
 import com.gitcove.app.ui.components.CoveDivider
 import com.gitcove.app.ui.components.CoveEmptyState
-import com.gitcove.app.ui.components.CoveProgressBar
 import com.gitcove.app.ui.components.CoveSectionTitle
+import com.gitcove.app.ui.components.CoveThinProgressBar
 import com.gitcove.app.ui.components.CoveTopAppBar
-import com.gitcove.app.ui.components.CoveWavyCircularProgress
 import com.gitcove.app.ui.components.EmptyView
+import com.gitcove.app.ui.components.RepoIcons
 import com.gitcove.app.ui.nav.Routes
 import com.gitcove.app.ui.repos.RepoListViewModel.Item
 import com.gitcove.app.ui.theme.CoveTheme
 import com.gitcove.app.util.relativeTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * 仓库列表页（Material You）：M3 tonal 应用栏 + 分组标题条 + 单行仓库条目 + M3 FAB。
  *
- * - 长按仓库弹出常用操作菜单：推送 / 拉取 / 获取 / 删除；
- * - 仓库有 Git 操作在跑（任意入口发起，含仓库页与后台自动同步）时，
- *   该仓库图标位置显示圆波浪进度条（AppContainer.busyRepoIds 全局标记）。
+ * - 刷新加载用 2dp 细线进度条（波浪形只留给克隆等有真实进度的场景）；
+ * - 长按仓库弹出常用操作菜单：推送 / 拉取 / 获取 / 仓库设置 / 删除；
+ *   长按推送 / 拉取 / 获取项可指定远程执行；
+ * - 仓库有 Git 操作在跑（任意入口发起，含仓库页与后台任务）时，
+ *   该仓库图标外圈显示 Material You 官方环形进度（图标保持可见）。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RepoListScreen(container: AppContainer, nav: androidx.navigation.NavHostController) {
     val S = LocalStrings.current
@@ -82,6 +95,8 @@ fun RepoListScreen(container: AppContainer, nav: androidx.navigation.NavHostCont
     var deleteTarget by remember { mutableStateOf<Item?>(null) }
     // 默认仅从列表移除；勾选才连磁盘文件一起删（防误删整个仓库目录）
     var deleteFiles by remember { mutableStateOf(false) }
+    // 长按推送/拉取/获取后待选远程的操作
+    var remotePick by remember { mutableStateOf<RemotePickOp?>(null) }
     // 全局忙碌仓库：直接订阅容器状态，仓库页发起的同步也能在这里看到
     val busyIds = container.busyRepoIds.value
 
@@ -115,7 +130,8 @@ fun RepoListScreen(container: AppContainer, nav: androidx.navigation.NavHostCont
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (vm.loading) {
-                CoveProgressBar()
+                // 通用刷新指示：细线进度条（波浪形占用空间大，只留给真进度场景）
+                CoveThinProgressBar()
             }
             if (vm.items.isEmpty() && !vm.loading) {
                 EmptyView(
@@ -138,6 +154,10 @@ fun RepoListScreen(container: AppContainer, nav: androidx.navigation.NavHostCont
                             onPush = { vm.pushRepo(item.repo) { feedback(it) } },
                             onPull = { vm.pullRepo(item.repo) { feedback(it) } },
                             onFetch = { vm.fetchRepo(item.repo) { feedback(it) } },
+                            onLongPush = { remotePick = RemotePickOp(item.repo, RemoteOpKind.PUSH) },
+                            onLongPull = { remotePick = RemotePickOp(item.repo, RemoteOpKind.PULL) },
+                            onLongFetch = { remotePick = RemotePickOp(item.repo, RemoteOpKind.FETCH) },
+                            onSettings = { nav.navigate(Routes.repoSettings(item.repo.id)) },
                             onDelete = { deleteTarget = item }
                         )
                         CoveDivider()
@@ -182,7 +202,78 @@ fun RepoListScreen(container: AppContainer, nav: androidx.navigation.NavHostCont
             dismissLabel = S.cancel
         )
     }
+
+    // 长按推送 / 拉取 / 获取 → 选择远程执行
+    remotePick?.let { op ->
+        var remotes by remember(op) { mutableStateOf<List<RemoteInfo>>(emptyList()) }
+        LaunchedEffect(op) {
+            remotes = withContext(Dispatchers.IO) {
+                runCatching { container.gitCore.listRemotes(File(op.repo.path)) }.getOrDefault(emptyList())
+            }
+        }
+        CoveAlertDialog(
+            onDismiss = { remotePick = null },
+            title = S.pickRemoteTitle,
+            content = {
+                Text(S.pickRemoteHint, style = MaterialTheme.typography.caption, color = c.onSurfaceVariant)
+                Spacer(Modifier.size(4.dp))
+                if (remotes.isEmpty()) {
+                    Text(S.remoteEmpty, style = MaterialTheme.typography.body2, modifier = Modifier.padding(top = 8.dp))
+                } else {
+                    remotes.forEach { r ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(onClick = {
+                                    remotePick = null
+                                    when (op.kind) {
+                                        RemoteOpKind.PUSH -> vm.pushRepo(op.repo, r.name) { feedback(it) }
+                                        RemoteOpKind.PULL -> vm.pullRepo(op.repo, r.name) { feedback(it) }
+                                        RemoteOpKind.FETCH -> vm.fetchRepo(op.repo, r.name) { feedback(it) }
+                                    }
+                                })
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                when (op.kind) {
+                                    RemoteOpKind.PUSH -> Icons.Filled.CloudUpload
+                                    RemoteOpKind.PULL -> Icons.Filled.CloudDownload
+                                    RemoteOpKind.FETCH -> Icons.Filled.Sync
+                                },
+                                contentDescription = null,
+                                tint = c.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    r.name + if (r.isDefault) " · ${S.remoteDefaultTag}" else "",
+                                    style = MaterialTheme.typography.subtitle2
+                                )
+                                Text(
+                                    r.url,
+                                    style = MaterialTheme.typography.caption,
+                                    color = c.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmLabel = S.close,
+            onConfirm = { remotePick = null },
+            dismissLabel = S.cancel
+        )
+    }
 }
+
+/** 长按同步菜单项后待执行的远程操作 */
+private enum class RemoteOpKind { PUSH, PULL, FETCH }
+
+private data class RemotePickOp(val repo: Repository, val kind: RemoteOpKind)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -193,37 +284,54 @@ private fun RepoRow(
     onPush: () -> Unit,
     onPull: () -> Unit,
     onFetch: () -> Unit,
+    onLongPush: () -> Unit,
+    onLongPull: () -> Unit,
+    onLongFetch: () -> Unit,
+    onSettings: () -> Unit,
     onDelete: () -> Unit
 ) {
     val S = LocalStrings.current
     val c = CoveTheme.colors
     var menu by remember { mutableStateOf(false) }
-    // 无远端或目录异常时同步操作置灰（删除始终可用）
+    // 无远端或目录异常时同步操作置灰（设置 / 删除始终可用）
     val canSync = !item.broken && !item.notGit && item.repo.remoteUrl != null && !busy
+    // 长按选远程：菜单项外层挂 pointerInput 长按手势，单击仍由菜单项自身处理
+    fun longPress(onLong: () -> Unit): Modifier = Modifier.pointerInput(Unit) {
+        detectTapGestures(onLongPress = { onLong() })
+    }
+    // 每仓库自定义图标（仓库设置页可改；0 = 跟随主题 primary）
+    val iconTint = RepoIcons.colorOf(item.iconColor).takeIf { it != Color.Unspecified } ?: c.primary
+
     Box {
         Row(
             Modifier
                 .fillMaxWidth()
                 .combinedClickable(onClick = onClick, onLongClick = { menu = true })
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 左侧图标位：M3 圆形 tonal 底 + 图标；该仓库有 Git 操作在跑时
-            // 原位换圆波浪进度（推送 / 拉取 / 获取 / 提交 / 自动同步）
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .background(c.primary.copy(alpha = 0.12f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                if (busy) {
-                    CoveWavyCircularProgress(progress = null, diameter = 24.dp)
-                } else {
+            // 左侧图标位：仓库图标（可自定义）保持可见；该仓库有 Git 操作在跑时
+            // 图标外圈套 Material You 官方环形进度（M3 追逐弧动画）
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .background(iconTint.copy(alpha = 0.13f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
-                        Icons.Outlined.AccountTree,
+                        RepoIcons.iconOf(item.iconKey),
                         contentDescription = null,
-                        tint = c.primary,
-                        modifier = Modifier.size(18.dp)
+                        tint = iconTint,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                if (busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(36.dp),
+                        strokeWidth = 2.5.dp,
+                        color = c.primary,
+                        trackColor = Color.Transparent
                     )
                 }
             }
@@ -263,7 +371,7 @@ private fun RepoRow(
             if (item.ahead > 0) BadgeText("↑${item.ahead}", c.secondary)
             if (item.behind > 0) BadgeText("↓${item.behind}", c.secondary)
         }
-        // 长按弹出常用操作菜单（M3：同步四件套 + 删除；无远端时同步置灰）
+        // 长按弹出常用操作菜单：同步三项可长按指定远程；附仓库设置与删除
         DropdownMenu(
             expanded = menu,
             onDismissRequest = { menu = false }
@@ -272,19 +380,27 @@ private fun RepoRow(
                 text = { Text(S.actPush) },
                 leadingIcon = { Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 enabled = canSync,
-                onClick = { menu = false; onPush() }
+                onClick = { menu = false; onPush() },
+                modifier = if (canSync) longPress { menu = false; onLongPush() } else Modifier
             )
             DropdownMenuItem(
                 text = { Text(S.actPull) },
                 leadingIcon = { Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 enabled = canSync,
-                onClick = { menu = false; onPull() }
+                onClick = { menu = false; onPull() },
+                modifier = if (canSync) longPress { menu = false; onLongPull() } else Modifier
             )
             DropdownMenuItem(
                 text = { Text(S.actFetch) },
                 leadingIcon = { Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 enabled = canSync,
-                onClick = { menu = false; onFetch() }
+                onClick = { menu = false; onFetch() },
+                modifier = if (canSync) longPress { menu = false; onLongFetch() } else Modifier
+            )
+            DropdownMenuItem(
+                text = { Text(S.repoSettingsTitle) },
+                leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                onClick = { menu = false; onSettings() }
             )
             CoveDivider()
             DropdownMenuItem(
