@@ -1070,6 +1070,38 @@ class GitCore(private val auth: AuthStore, private val log: OpLog) {
     }
 
     /**
+     * Issue #1：单文件回滚到指定提交的版本。
+     *
+     * 相当于 `git checkout <hash> -- <path>` 的「只改工作区」变体：文件内容换成该提交里的
+     * 版本，索引与 HEAD 都不动 —— 还原结果作为**未暂存改动**出现在改动页，
+     * 用户可以先看差异，再决定提交（勾选暂存）还是放弃（还原）。
+     * 相比 `revert --no-commit`，这样可逆、可预览，也不会把结果直接塞进索引。
+     *
+     * 该提交的树里没有这个路径时（例如它是在更晚的提交里才新增的，或那条提交正是删除它的那条）
+     * 直接失败并说明原因，不做「顺手删掉工作区文件」这种破坏性推断。
+     */
+    fun restoreFileFromCommit(repoDir: File, path: String, hash: String): Result<Unit> = withRepo(repoDir) { git ->
+        val repo = git.repository
+        val commitId = repo.resolve(hash.trim()) ?: throw IllegalStateException("找不到提交 $hash")
+        val blobId = RevWalk(repo).use { rw ->
+            val commit = rw.parseCommit(commitId)
+            val tw = TreeWalk(repo)
+            tw.addTree(commit.tree)
+            tw.isRecursive = true
+            tw.setFilter(PathFilter.create(path))
+            // 递归遍历下匹配到的可能是目录子树，只认 blob 条目
+            if (tw.next() && !tw.isSubtree) tw.getObjectId(0) else null
+        } ?: throw IllegalStateException("提交 ${hash.take(8)} 里没有这个文件：$path")
+        val target = safeFile(repoDir, path) ?: throw IllegalArgumentException("非法路径")
+        target.parentFile?.mkdirs()
+        // 流式拷贝：二进制/大文件也能还原（ObjectLoader.getBytes 有大小限制）
+        repo.open(blobId).openStream().use { input ->
+            target.outputStream().use { out -> input.copyTo(out) }
+        }
+        log.append("git", "restore $path @ ${hash.take(8)}")
+    }
+
+    /**
      * 功能 4.4：Cherry-pick 择优选取 —— 把指定提交的变更作为新提交应用到当前分支顶端。
      * 冲突时与 merge/revert 一致抛 [GitConflictException]，改动页会列出冲突文件，
      * 解决并手动提交后完成选取。

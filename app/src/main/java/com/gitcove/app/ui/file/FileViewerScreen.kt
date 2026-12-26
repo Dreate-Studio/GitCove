@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.outlined.Restore
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -67,6 +68,7 @@ import com.gitcove.app.i18n.LocalStrings
 import com.gitcove.app.i18n.Strings
 import com.gitcove.app.ui.components.Avatar
 import com.gitcove.app.ui.components.CoveBackButton
+import com.gitcove.app.ui.components.CoveAlertDialog
 import com.gitcove.app.ui.components.CoveButton
 import com.gitcove.app.ui.components.CoveDivider
 import com.gitcove.app.ui.components.CoveOutlinedButton
@@ -289,7 +291,21 @@ fun FileViewerScreen(
                         container = container,
                         dir = File(repo!!.path),
                         path = path,
-                        onPick = { selectedCommit = it; tab = 1 }
+                        snackbar = snackbar,
+                        hasUnsavedEdits = dirty,
+                        onPick = { selectedCommit = it; tab = 1 },
+                        onRestored = {
+                            // 还原只改工作区：重读文本清掉编辑器缓冲区，并让差异页重新计算
+                            scope.launch(Dispatchers.IO) {
+                                if (kind == FileKind.TEXT || kind == FileKind.BINARY) {
+                                    val content =
+                                        container.gitCore.readFile(File(repo!!.path), path).getOrDefault("")
+                                    textContent = content
+                                    textOriginal = content
+                                }
+                                refreshTick++
+                            }
+                        }
                     )
                     else -> ContentTab(
                         kind = kind!!,
@@ -727,12 +743,19 @@ private fun FileHistoryTab(
     container: AppContainer,
     dir: File,
     path: String,
-    onPick: (Commit) -> Unit
+    snackbar: SnackbarHostState,
+    hasUnsavedEdits: Boolean,
+    onPick: (Commit) -> Unit,
+    onRestored: () -> Unit
 ) {
     val S = LocalStrings.current
     val c = CoveTheme.colors
+    val scope = rememberCoroutineScope()
+    val name = path.substringAfterLast('/')
     var commits by remember { mutableStateOf<List<Commit>?>(null) }
     var account by remember { mutableStateOf(container.auth.githubAccount) }
+    // Issue #1：待还原的提交（非空即弹确认框）
+    var pendingRestore by remember { mutableStateOf<Commit?>(null) }
 
     LaunchedEffect(path) {
         withContext(Dispatchers.IO) {
@@ -801,10 +824,56 @@ private fun FileHistoryTab(
                                 )
                             }
                         }
+                        // Issue #1：单文件回滚 —— 把这个文件还原成该提交里的版本
+                        IconButton(
+                            onClick = { pendingRestore = commit },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Restore,
+                                contentDescription = S.restoreFileBtn,
+                                tint = c.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    // Issue #1：还原确认框 —— 只写工作区，结果留在改动页由用户自行提交或放弃
+    pendingRestore?.let { commit ->
+        CoveAlertDialog(
+            onDismiss = { pendingRestore = null },
+            title = S.restoreFileTitle,
+            content = {
+                Text(
+                    if (hasUnsavedEdits) S.restoreFileConfirmDirty(name, commit.shortHash)
+                    else S.restoreFileConfirm(name, commit.shortHash),
+                    style = MaterialTheme.typography.body2
+                )
+            },
+            confirmLabel = S.restoreFileAction,
+            onConfirm = {
+                pendingRestore = null
+                scope.launch(Dispatchers.IO) {
+                    container.gitCore.restoreFileFromCommit(dir, path, commit.hash)
+                        .onSuccess {
+                            onRestored()
+                            withContext(Dispatchers.Main) {
+                                snackbar.showSnackbar(S.restoreFileDone(name, commit.shortHash))
+                            }
+                        }
+                        .onFailure { e ->
+                            withContext(Dispatchers.Main) {
+                                snackbar.showSnackbar(e.message ?: S.opFailed)
+                            }
+                        }
+                }
+            },
+            dismissLabel = S.cancel
+        )
     }
 }
 

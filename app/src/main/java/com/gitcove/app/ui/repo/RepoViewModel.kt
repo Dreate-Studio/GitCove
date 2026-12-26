@@ -414,6 +414,17 @@ class RepoViewModel(private val c: AppContainer, val repoId: Long) : ViewModel()
         c.gitCore.revert(repoDir!!, hash).getOrThrow()
     }
 
+    /**
+     * Issue #1：单文件回滚到指定提交的版本（只改工作区，改动留在改动页由用户自行提交/放弃）。
+     * 用 QUICK 刷新：状态与文件列表立刻反映还原结果，历史/分支无需重算。
+     */
+    fun restoreFile(path: String, hash: String) = launchOp(
+        c.strings.restoreFileDone(path.substringAfterLast('/'), hash.take(8)),
+        refresh = Refresh.QUICK
+    ) {
+        c.gitCore.restoreFileFromCommit(repoDir!!, path, hash).getOrThrow()
+    }
+
     /** 功能 4.4：Cherry-pick 择优选取到当前分支 */
     fun cherryPick(hash: String) = launchOp(c.strings.cherryPickDone(hash.take(8))) {
         c.gitCore.cherryPick(repoDir!!, hash).getOrThrow()

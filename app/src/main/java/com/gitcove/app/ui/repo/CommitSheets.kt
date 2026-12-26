@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Icon
+import androidx.compose.material.IconButton
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.RadioButton
 import androidx.compose.material.Text
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PostAdd
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -304,6 +306,8 @@ fun CommitDetailSheet(
     var tagName by remember { mutableStateOf("") }
     var confirmRevert by remember { mutableStateOf(false) }
     var confirmCheckout by remember { mutableStateOf(false) }
+    // Issue #1：待还原的文件路径（非空即弹确认框）
+    var pendingRestoreFile by remember { mutableStateOf<String?>(null) }
 
     // 加载变更文件
     LaunchedEffect(commit.hash) { vm.loadCommitDetail(commit) }
@@ -350,22 +354,36 @@ fun CommitDetailSheet(
             val files = vm.lastCommitDetail?.second.orEmpty()
             LazyColumn(Modifier.height(if (files.isEmpty()) 40.dp else 180.dp)) {
                 items(files) { f ->
-                    Text(
-                        "[${f.changeType.take(1)}] ${f.path}",
-                        style = MaterialTheme.typography.caption,
-                        fontFamily = MonoFont,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = CoveTheme.colors.onSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                vm.clearCommitDetail()
-                                onDismiss()
-                                nav.navigate(Routes.diff(vm.repoId, f.path, cached = false, rev = commit.hash))
-                            }
-                            .padding(vertical = 4.dp)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "[${f.changeType.take(1)}] ${f.path}",
+                            style = MaterialTheme.typography.caption,
+                            fontFamily = MonoFont,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = CoveTheme.colors.onSurface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    vm.clearCommitDetail()
+                                    onDismiss()
+                                    nav.navigate(Routes.diff(vm.repoId, f.path, cached = false, rev = commit.hash))
+                                }
+                                .padding(vertical = 4.dp)
+                        )
+                        // Issue #1：单文件回滚 —— 只把这一个文件还原成该提交里的版本
+                        IconButton(
+                            onClick = { pendingRestoreFile = f.path },
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Restore,
+                                contentDescription = S.restoreFileBtn,
+                                tint = CoveTheme.colors.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
             CoveDivider()
@@ -425,6 +443,22 @@ fun CommitDetailSheet(
             content = { Text(S.checkoutConfirmText, style = MaterialTheme.typography.body2) },
             confirmLabel = S.checkout,
             onConfirm = { confirmCheckout = false; vm.checkoutDetached(commit.hash); onDismiss() },
+            dismissLabel = S.cancel
+        )
+    }
+    // Issue #1：单文件回滚确认框（抽屉保持打开，可连续还原多个文件）
+    pendingRestoreFile?.let { target ->
+        CoveAlertDialog(
+            onDismiss = { pendingRestoreFile = null },
+            title = S.restoreFileTitle,
+            content = {
+                Text(
+                    S.restoreFileConfirm(target.substringAfterLast('/'), commit.shortHash),
+                    style = MaterialTheme.typography.body2
+                )
+            },
+            confirmLabel = S.restoreFileAction,
+            onConfirm = { pendingRestoreFile = null; vm.restoreFile(target, commit.hash) },
             dismissLabel = S.cancel
         )
     }

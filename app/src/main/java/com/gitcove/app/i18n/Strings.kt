@@ -316,6 +316,15 @@ open class Strings {
     open val revertAction get() = "撤销"
     open val checkoutOldTitle get() = "签出旧版本"
     open val checkoutConfirmText get() = "将进入分离头指针状态（detached HEAD），可以随时切回分支。继续吗？"
+    // ── Issue #1：单文件回滚到指定版本 ──
+    open val restoreFileBtn get() = "还原此版本"
+    open val restoreFileTitle get() = "还原本文件到此版本"
+    open fun restoreFileConfirm(name: String, hash: String) =
+        "将把 $name 的内容还原为提交 $hash 里的版本。改动留在工作区（未暂存），你可以先看差异，再决定提交还是放弃。继续吗？"
+    open fun restoreFileConfirmDirty(name: String, hash: String) =
+        "将把 $name 的内容还原为提交 $hash 里的版本，改动留在工作区（未暂存）。注意：编辑器里未保存的修改会被覆盖。继续吗？"
+    open val restoreFileAction get() = "还原"
+    open fun restoreFileDone(name: String, hash: String) = "已把 $name 还原到 $hash 的版本"
 
     // ── 分支 Tab ─────────────────────────────────────────────────────────
     open val currentBranch get() = "当前分支"
@@ -972,6 +981,15 @@ object EnStrings : Strings() {
     override val revertAction get() = "Revert"
     override val checkoutOldTitle get() = "Checkout old version"
     override val checkoutConfirmText get() = "You will enter detached HEAD state; you can switch back to a branch anytime. Continue?"
+    // ── Issue #1: restore one file to a given version ──
+    override val restoreFileBtn get() = "Restore this version"
+    override val restoreFileTitle get() = "Restore this file to this version"
+    override fun restoreFileConfirm(name: String, hash: String) =
+        "The content of $name will be restored to its version at commit $hash. The change stays in the working tree (unstaged) so you can review the diff, then commit or discard it. Continue?"
+    override fun restoreFileConfirmDirty(name: String, hash: String) =
+        "The content of $name will be restored to its version at commit $hash, staying in the working tree (unstaged). Note: unsaved edits in the editor will be overwritten. Continue?"
+    override val restoreFileAction get() = "Restore"
+    override fun restoreFileDone(name: String, hash: String) = "$name restored to its version at $hash"
 
     // ── 分支 Tab ─────────────────────────────────────────────────────────
     override val currentBranch get() = "Current branch"
