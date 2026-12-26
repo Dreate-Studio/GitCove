@@ -293,14 +293,24 @@ class GitCore(private val auth: AuthStore, private val log: OpLog) {
         }
     }
 
-    /** 还原：未跟踪文件删除，跟踪文件恢复到 HEAD 版本 */
+    /**
+     * 还原：未跟踪文件删除，跟踪文件恢复到 HEAD 版本。
+     *
+     * 「已暂存的新增」要单独处理：它在索引里、但 HEAD 里没有这个路径，
+     * 而 JGit 的 `checkout HEAD -- <path>` 对这种情况是**静默无操作**
+     * （实测：文件既不会从暂存区消失，也不会被删掉，等于按了没反应）。
+     * 所以先用 mixed reset 把它从索引里摘掉（只动索引、不碰工作区内容），再按未跟踪文件删除。
+     */
     fun discard(repoDir: File, paths: List<String>): Result<Unit> = withRepo(repoDir) { git ->
         paths.forEach { path ->
             val st = git.status().addPath(path).call()
-            if (st.untracked.contains(path)) {
-                safeFile(repoDir, path)?.delete()
-            } else {
-                git.checkout().setStartPoint("HEAD").addPath(path).call()
+            when {
+                st.untracked.contains(path) -> safeFile(repoDir, path)?.delete()
+                st.added.contains(path) -> {
+                    git.reset().addPath(path).call()
+                    safeFile(repoDir, path)?.delete()
+                }
+                else -> git.checkout().setStartPoint("HEAD").addPath(path).call()
             }
         }
     }

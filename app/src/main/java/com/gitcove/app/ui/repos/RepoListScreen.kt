@@ -49,9 +49,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gitcove.app.di.AppContainer
@@ -293,6 +300,12 @@ private fun RepoRow(
     val S = LocalStrings.current
     val c = CoveTheme.colors
     var menu by remember { mutableStateOf(false) }
+    // 长按菜单的落点：手指按下处（行内 px 坐标）。此前菜单固定贴在行首弹出，
+    // 手指在哪都从同一个位置冒出来；现在弹出位置跟着手指走。
+    var pressPos by remember { mutableStateOf(Offset.Zero) }
+    // 行高（px）：Popup 的 y 以锚点下沿为基准，要减掉一行高才正好落在手指处
+    var rowHeight by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
     // 无远端或目录异常时同步操作置灰（设置 / 删除始终可用）
     val canSync = !item.broken && !item.notGit && item.repo.remoteUrl != null && !busy
     // 长按选远程：菜单项外层挂 pointerInput 长按手势，单击仍由菜单项自身处理
@@ -306,6 +319,19 @@ private fun RepoRow(
         Row(
             Modifier
                 .fillMaxWidth()
+                .onSizeChanged { rowHeight = it.height }
+                // 只旁观按下位置、不消费事件：单击/长按判定仍由下面的 combinedClickable 负责
+                // （水波纹、无障碍语义都不受影响）
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            if (e.type == PointerEventType.Press) {
+                                e.changes.firstOrNull()?.let { pressPos = it.position }
+                            }
+                        }
+                    }
+                }
                 .combinedClickable(onClick = onClick, onLongClick = { menu = true })
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -372,31 +398,35 @@ private fun RepoRow(
             if (item.behind > 0) BadgeText("↓${item.behind}", c.secondary)
         }
         // 长按弹出常用操作菜单：同步三项可长按指定远程；附仓库设置与删除
+        // 菜单从长按处冒出来（Popup 的 x 以锚点左沿、y 以锚点下沿为基准）
         DropdownMenu(
             expanded = menu,
-            onDismissRequest = { menu = false }
+            onDismissRequest = { menu = false },
+            offset = with(density) {
+                DpOffset(
+                    x = pressPos.x.toDp(),
+                    y = (pressPos.y - rowHeight).toDp()
+                )
+            }
         ) {
-            DropdownMenuItem(
-                text = { Text(S.actPush) },
-                leadingIcon = { Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            SyncMenuItem(
+                label = S.actPush,
+                icon = Icons.Filled.CloudUpload,
                 enabled = canSync,
-                onClick = { menu = false; onPush() },
                 modifier = if (canSync) longPress { menu = false; onLongPush() } else Modifier
-            )
-            DropdownMenuItem(
-                text = { Text(S.actPull) },
-                leadingIcon = { Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            ) { menu = false; onPush() }
+            SyncMenuItem(
+                label = S.actPull,
+                icon = Icons.Filled.CloudDownload,
                 enabled = canSync,
-                onClick = { menu = false; onPull() },
                 modifier = if (canSync) longPress { menu = false; onLongPull() } else Modifier
-            )
-            DropdownMenuItem(
-                text = { Text(S.actFetch) },
-                leadingIcon = { Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            ) { menu = false; onPull() }
+            SyncMenuItem(
+                label = S.actFetch,
+                icon = Icons.Filled.Sync,
                 enabled = canSync,
-                onClick = { menu = false; onFetch() },
                 modifier = if (canSync) longPress { menu = false; onLongFetch() } else Modifier
-            )
+            ) { menu = false; onFetch() }
             DropdownMenuItem(
                 text = { Text(S.repoSettingsTitle) },
                 leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -410,6 +440,36 @@ private fun RepoRow(
             )
         }
     }
+}
+
+/**
+ * 长按菜单里的同步项（推送 / 拉取 / 获取）。
+ *
+ * M3 的 DropdownMenuItem 虽然会把 `enabled=false` 的配色写进
+ * `androidx.compose.material3.LocalContentColor`，但本项目的 Text / Icon 来自 Material 2，
+ * 读的是另一个 CompositionLocal——所以只传 `enabled=false` 时点击被拦住、颜色却一点不变，
+ * 看上去和可用项一模一样（实测文字色完全相同）。这里按 Material 规范显式压到 38% 不透明度，
+ * 让「没有远端就不能同步」在视觉上看得出来。
+ */
+@Composable
+private fun SyncMenuItem(
+    label: String,
+    icon: ImageVector,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val c = CoveTheme.colors
+    val color = if (enabled) c.onSurface else c.onSurface.copy(alpha = 0.38f)
+    DropdownMenuItem(
+        text = { Text(label, color = color) },
+        leadingIcon = {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+        },
+        enabled = enabled,
+        onClick = onClick,
+        modifier = modifier
+    )
 }
 
 @Composable

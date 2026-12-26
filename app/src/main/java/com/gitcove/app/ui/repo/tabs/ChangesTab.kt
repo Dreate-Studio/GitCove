@@ -2,8 +2,11 @@ package com.gitcove.app.ui.repo.tabs
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material.CircularProgressIndicator
@@ -42,10 +46,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.gitcove.app.domain.model.FileStatus
 import com.gitcove.app.i18n.LocalStrings
@@ -82,6 +93,8 @@ fun ChangesTab(vm: RepoViewModel, nav: androidx.navigation.NavHostController) {
     var overflow by remember { mutableStateOf(false) }
     var stashListDialog by remember { mutableStateOf(false) }
     var discardDialog by remember { mutableStateOf(false) }
+    // Issue #1（澄清版）：长按单个文件 → 还原这一个文件的修改（等于 git restore <path>）
+    var discardFile by remember { mutableStateOf<String?>(null) }
     // 待确认删除的储藏下标（删除不可恢复，与文件删除同级别需要确认）
     var dropStashIdx by remember { mutableStateOf<Int?>(null) }
 
@@ -182,7 +195,8 @@ fun ChangesTab(vm: RepoViewModel, nav: androidx.navigation.NavHostController) {
                         onCheckedChange = { on ->
                             if (!on && !vm.busy) vm.unstage(listOf(f.path))
                         },
-                        onClick = { nav.navigate(Routes.diff(vm.repoId, f.path, cached = true)) }
+                        onClick = { nav.navigate(Routes.diff(vm.repoId, f.path, cached = true)) },
+                        onDiscard = { discardFile = f.path }
                     )
                     CoveDivider()
                 }
@@ -222,7 +236,8 @@ fun ChangesTab(vm: RepoViewModel, nav: androidx.navigation.NavHostController) {
                         onCheckedChange = { on ->
                             if (on && !vm.busy) vm.stage(listOf(f.path))
                         },
-                        onClick = { nav.navigate(Routes.diff(vm.repoId, f.path, cached = false)) }
+                        onClick = { nav.navigate(Routes.diff(vm.repoId, f.path, cached = false)) },
+                        onDiscard = { discardFile = f.path }
                     )
                     CoveDivider()
                 }
@@ -451,6 +466,21 @@ fun ChangesTab(vm: RepoViewModel, nav: androidx.navigation.NavHostController) {
         )
     }
 
+    // 单文件还原确认（长按文件行 → 还原修改）
+    discardFile?.let { target ->
+        ConfirmDialog(
+            title = S.discardFileTitle,
+            text = S.discardFileConfirm(target),
+            confirmLabel = S.discard,
+            danger = true,
+            onDismiss = { discardFile = null },
+            onConfirm = {
+                discardFile = null
+                vm.discard(listOf(target))
+            }
+        )
+    }
+
     // Stash 列表
     if (stashListDialog) {
         CoveAlertDialog(
@@ -545,47 +575,96 @@ fun ChangesTab(vm: RepoViewModel, nav: androidx.navigation.NavHostController) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChangeRow(
     file: FileStatus,
     onClick: () -> Unit,
     trailing: @Composable () -> Unit = {},
     checked: Boolean? = null,
-    onCheckedChange: ((Boolean) -> Unit)? = null
+    onCheckedChange: ((Boolean) -> Unit)? = null,
+    onDiscard: (() -> Unit)? = null
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // 可选的行首复选框（已暂存/缓存文件多选用）
-        if (checked != null && onCheckedChange != null) {
-            Checkbox(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                modifier = Modifier.size(32.dp)
+    val S = LocalStrings.current
+    val c = CoveTheme.colors
+    val density = LocalDensity.current
+    var menu by remember { mutableStateOf(false) }
+    // 菜单从长按处弹出（行内 px 坐标）：与主页仓库长按菜单同一套做法
+    var pressPos by remember { mutableStateOf(Offset.Zero) }
+    var rowHeight by remember { mutableStateOf(0) }
+
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .onSizeChanged { rowHeight = it.height }
+                // 只旁观按下位置、不消费事件：单击/长按判定仍由 combinedClickable 负责
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            if (e.type == PointerEventType.Press) {
+                                e.changes.firstOrNull()?.let { pressPos = it.position }
+                            }
+                        }
+                    }
+                }
+                .combinedClickable(onClick = onClick, onLongClick = { if (onDiscard != null) menu = true })
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // 可选的行首复选框（已暂存/缓存文件多选用）
+            if (checked != null && onCheckedChange != null) {
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    modifier = Modifier.size(32.dp)
+                )
+                Spacer(Modifier.width(2.dp))
+            }
+            StatusLetterBadge(file.status)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                file.path,
+                style = MaterialTheme.typography.body2,
+                fontFamily = MonoFont,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
-            Spacer(Modifier.width(2.dp))
+            // 路径后的状态圆点：新增绿 / 修改黄 / 删除红（提交后消失）
+            file.status?.let {
+                Spacer(Modifier.width(4.dp))
+                StatusDot(it)
+            }
+            Spacer(Modifier.weight(1f))
+            trailing()
         }
-        StatusLetterBadge(file.status)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            file.path,
-            style = MaterialTheme.typography.body2,
-            fontFamily = MonoFont,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
-        )
-        // 路径后的状态圆点：新增绿 / 修改黄 / 删除红（提交后消失）
-        file.status?.let {
-            Spacer(Modifier.width(4.dp))
-            StatusDot(it)
+
+        // Issue #1：长按单个文件 → 还原这一个文件的修改（= git restore <path>）
+        if (onDiscard != null) {
+            DropdownMenu(
+                expanded = menu,
+                onDismissRequest = { menu = false },
+                offset = with(density) {
+                    DpOffset(
+                        x = pressPos.x.toDp(),
+                        y = (pressPos.y - rowHeight).toDp()
+                    )
+                }
+            ) {
+                DropdownMenuItem(onClick = { menu = false; onDiscard() }) {
+                    Icon(
+                        Icons.Outlined.Restore,
+                        contentDescription = null,
+                        tint = c.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(S.discardFileMenu, style = MaterialTheme.typography.body2, color = c.error)
+                }
+            }
         }
-        Spacer(Modifier.weight(1f))
-        trailing()
     }
 }
 

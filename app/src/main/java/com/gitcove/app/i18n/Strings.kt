@@ -299,6 +299,11 @@ open class Strings {
     open val commitAndPush get() = "提交并推送"
     open val discardTitle get() = "还原未暂存改动"
     open fun discardConfirm(n: Int) = "将丢弃 $n 个文件的未暂存改动（未跟踪文件将被删除），此操作不可恢复！"
+    // ── Issue #1：长按单个文件 → 还原这一个文件的修改（git restore <path>）──
+    open val discardFileMenu get() = "还原修改"
+    open val discardFileTitle get() = "还原这个文件的修改"
+    open fun discardFileConfirm(path: String) =
+        "将丢弃 $path 的未暂存改动（未跟踪文件会被删除），此操作不可恢复！"
     open val stashListTitle get() = "储藏列表"
     open val noStashes get() = "没有储藏记录"
     open val dropStashConfirm get() = "删除这条储藏？删除后无法恢复。"
@@ -964,6 +969,11 @@ object EnStrings : Strings() {
     override val commitAndPush get() = "Commit & push"
     override val discardTitle get() = "Discard unstaged changes"
     override fun discardConfirm(n: Int) = "Unstaged changes in $n files will be discarded (untracked files deleted). This cannot be undone!"
+    // ── Issue #1: long-press a file → discard just that file (git restore <path>) ──
+    override val discardFileMenu get() = "Discard changes"
+    override val discardFileTitle get() = "Discard changes to this file"
+    override fun discardFileConfirm(path: String) =
+        "Unstaged changes in $path will be discarded (an untracked file will be deleted). This cannot be undone!"
     override val stashListTitle get() = "Stashes"
     override val noStashes get() = "No stashes"
     override val dropStashConfirm get() = "Delete this stash? This cannot be undone."
